@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
 
-    <!-- Override with LOG_PATH or logging.file.path; local dev defaults in application-dev.properties. -->
+    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
+    <!-- PROPERTIES: Fallback defaults guarantee valid paths even before Spring initializes. -->
+    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
+    <property name="LOG_PATH" value="${LOG_PATH:-${logging.file.path:-/switch/applogs/WEBAPPI/FreightCodeLog}}"/>
+    <property name="CLASS_LOG_MAX_SIZE" value="${logging.class-file.max-size:-20MB}"/>
+    <property name="CLASS_LOG_MAX_HISTORY" value="${logging.class-file.max-history:-30}"/>
+    <property name="CLASS_LOG_TOTAL_SIZE_CAP" value="${logging.class-file.total-size-cap:-1GB}"/>
+    <property name="CLASS_LOG_MAX_OPEN_FILES" value="${logging.class-file.max-open-files:-100}"/>
+    <property name="CLASS_LOG_TIMEOUT" value="${logging.class-file.timeout:-30 minutes}"/>
+
+    <!-- Spring Boot environment property resolution -->
     <springProperty scope="context" name="LOG_PATH" source="logging.file.path" defaultValue="/switch/applogs/WEBAPPI/FreightCodeLog"/>
     <springProperty scope="context" name="CLASS_LOG_MAX_SIZE" source="logging.class-file.max-size" defaultValue="20MB"/>
     <springProperty scope="context" name="CLASS_LOG_MAX_HISTORY" source="logging.class-file.max-history" defaultValue="30"/>
@@ -18,6 +28,7 @@
         <encoder>
             <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{requestId:-no-rid}] %logger{36} - %msg%n%ex{full}</pattern>
             <charset>UTF-8</charset>
+            <immediateFlush>true</immediateFlush>
         </encoder>
     </appender>
 
@@ -33,6 +44,7 @@
         <encoder>
             <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{requestId:-no-rid}] %logger{36} - %msg%n%ex{full}</pattern>
             <charset>UTF-8</charset>
+            <immediateFlush>true</immediateFlush>
         </encoder>
     </appender>
 
@@ -51,10 +63,11 @@
         <encoder>
             <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{requestId:-no-rid}] %logger{36} - %msg%n%ex{full}</pattern>
             <charset>UTF-8</charset>
+            <immediateFlush>true</immediateFlush>
         </encoder>
     </appender>
 
-    <!-- Each application logger gets a lazily-created, independently-rotated file. -->
+    <!-- Each application logger gets a lazily-created, independently-rotated file in its class folder. -->
     <appender name="CLASS_FILES" class="ch.qos.logback.classic.sift.SiftingAppender">
         <timeout>${CLASS_LOG_TIMEOUT}</timeout>
         <maxAppenderCount>${CLASS_LOG_MAX_OPEN_FILES}</maxAppenderCount>
@@ -71,54 +84,42 @@
                 <encoder>
                     <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} | %-5level | class=%X{className:-n/a} [%logger] | method=%X{methodName:-n/a} caller=%M | [%thread] | [requestId=%X{requestId:-no-rid}] | %msg%n%ex{full}</pattern>
                     <charset>UTF-8</charset>
+                    <immediateFlush>true</immediateFlush>
                 </encoder>
             </appender>
         </sift>
     </appender>
 
     <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
+    <!-- BASELINE LOGGERS & ROOT: Active by default in all environments                      -->
+    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
+    <logger name="com.cris.customerportal" level="INFO" additivity="true"/>
+    <logger name="org.hibernate.SQL"                                    level="DEBUG" additivity="true"/>
+    <logger name="org.springframework.jdbc.core.JdbcTemplate"           level="DEBUG" additivity="true"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE_ALL"/>
+        <appender-ref ref="FILE_ERROR"/>
+        <appender-ref ref="CLASS_FILES"/>
+    </root>
+
+    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
     <!-- PROFILE: dev — DEBUG application logging; SQL bind values are never logged.        -->
     <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
     <springProfile name="dev">
-        <!-- Application code: DEBUG -->
         <logger name="com.cris.customerportal" level="DEBUG"/>
-        <!-- Hibernate 5 SQL statements only; parameter values are not logged. -->
-        <logger name="org.hibernate.SQL"                                    level="DEBUG"/>
-        <!-- Spring Web / MVC -->
-        <logger name="org.springframework.web"                              level="DEBUG"/>
-        <logger name="org.springframework.web.servlet.DispatcherServlet"    level="DEBUG"/>
-        <!-- Raw JDBC statements only; parameter values are never logged. -->
-        <logger name="org.springframework.jdbc.core.JdbcTemplate"           level="DEBUG"/>
-
-        <root level="INFO">
-            <appender-ref ref="CONSOLE"/>
-            <appender-ref ref="FILE_ALL"/>
-            <appender-ref ref="FILE_ERROR"/>
-            <appender-ref ref="CLASS_FILES"/>
-        </root>
+        <logger name="org.springframework.web" level="DEBUG"/>
+        <logger name="org.springframework.web.servlet.DispatcherServlet" level="DEBUG"/>
     </springProfile>
 
     <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
     <!-- PROFILE: prod — INFO only; SQL at DEBUG level but NO bind values                   -->
     <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
     <springProfile name="prod">
-        <!-- Application code: INFO -->
         <logger name="com.cris.customerportal" level="INFO"/>
-        <!-- Hibernate 5: SQL query shapes only; bind values are suppressed. -->
-        <logger name="org.hibernate.SQL"                                    level="DEBUG"/>
-        <!-- Hibernate bind values are never logged. -->
-        <!-- Spring noise suppressed in prod -->
-        <logger name="org.springframework.web"                              level="WARN"/>
-        <logger name="org.springframework.security"                         level="WARN"/>
-        <!-- Raw JDBC query logging without bind values. -->
-        <logger name="org.springframework.jdbc.core.JdbcTemplate"           level="DEBUG"/>
-
-        <root level="INFO">
-            <appender-ref ref="CONSOLE"/>
-            <appender-ref ref="FILE_ALL"/>
-            <appender-ref ref="FILE_ERROR"/>
-            <appender-ref ref="CLASS_FILES"/>
-        </root>
+        <logger name="org.springframework.web" level="WARN"/>
+        <logger name="org.springframework.security" level="WARN"/>
     </springProfile>
 
     <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
@@ -126,15 +127,6 @@
     <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
     <springProfile name="!dev &amp; !prod">
         <logger name="com.cris.customerportal" level="DEBUG"/>
-        <logger name="org.hibernate.SQL"                                    level="DEBUG"/>
-        <logger name="org.springframework.jdbc.core.JdbcTemplate"           level="DEBUG"/>
-
-        <root level="INFO">
-            <appender-ref ref="CONSOLE"/>
-            <appender-ref ref="FILE_ALL"/>
-            <appender-ref ref="FILE_ERROR"/>
-            <appender-ref ref="CLASS_FILES"/>
-        </root>
     </springProfile>
 
 </configuration>

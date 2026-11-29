@@ -3,6 +3,15 @@
                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                   xsi:schemaLocation="http://xmlns.oracle.com/weblogic/weblogic-web-app http://xmlns.oracle.com/weblogic/weblogic-web-app/1.8/weblogic-web-app.xsd">
     <context-root>FreightCodeApi</context-root>
+    <container-descriptor>
+        <prefer-web-inf-classes>true</prefer-web-inf-classes>
+        <prefer-application-packages>
+            <package-name>org.slf4j.*</package-name>
+            <package-name>org.slf4j</package-name>
+            <package-name>ch.qos.logback.*</package-name>
+            <package-name>ch.qos.logback</package-name>
+        </prefer-application-packages>
+    </container-descriptor>
     <session-descriptor>
         <timeout-secs>1800</timeout-secs>
         <invalidation-interval-secs>60</invalidation-interval-secs>

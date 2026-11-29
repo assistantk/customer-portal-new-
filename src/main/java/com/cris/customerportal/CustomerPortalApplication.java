@@ -64,6 +64,11 @@ public class CustomerPortalApplication extends SpringBootServletInitializer {
       logPath = DEFAULT_LOG_PATH;
     }
 
+    // Set JVM system properties early so that Logback property resolution,
+    // RollingFileAppenders, and ClassNameDiscriminator always have the correct base directory
+    System.setProperty("logging.file.path", logPath);
+    System.setProperty("LOG_PATH", logPath);
+
     try {
       File baseDir = new File(logPath);
       if (!baseDir.exists()) {
