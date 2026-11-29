@@ -1685,18 +1685,26 @@ export class CustomerRegistrationComponent implements OnInit, OnDestroy {
                     implementationDate: entry.implementationDate || '',
                     persistedDetail: true,
                     state: entry.state || getStateNameFromGstinCode(gstin.slice(0, 2)) || '',
+                    // Each GSTIN gets its own independent registered address.
+                    // For GSTIN 0 we fall back to the top-level customer address only when the
+                    // per-GSTIN address is absent in the backend response. GSTINs at idx > 0
+                    // must NOT inherit the primary address — their field starts empty when the
+                    // backend did not return an individual address for them.
                     registeredAddress: entry.registeredAddress ?? entry.address ?? (idx === 0 ? this.form.address : ''),
-                    city: entry.city || '',
-                    pincode: entry.pincode || ''
+                    city: entry.city || (idx === 0 ? customer.city || '' : ''),
+                    pincode: entry.pincode || (idx === 0 ? customer.pincode || customer.pcoCode || '' : '')
                   };
                 });
                 this.gstins = loadedGstins.length > 0
                   ? loadedGstins
                   : [{ ...blankGstin, persistedDetail: true, registeredAddress: this.form.address }];
+                // Always start with GSTIN 0 selected in the bottom-section selector.
+                // Sync form.address / city / pincode from that GSTIN's own values.
                 this.selectedGstinAddressIndex = 0;
                 this.form.address = this.gstins[0].registeredAddress || customer.address || '';
                 this.form.city = this.gstins[0].city || customer.city || '';
                 this.form.pincode = this.gstins[0].pincode || customer.pincode || customer.pcoCode || '';
+                // Write the primary address back into GSTIN 0 if it had none.
                 if (this.gstins[0] && !this.gstins[0].registeredAddress && this.form.address) {
                   this.gstins[0].registeredAddress = this.form.address;
                 }
@@ -1978,7 +1986,9 @@ export class CustomerRegistrationComponent implements OnInit, OnDestroy {
       }
 
       if (this.mode === 'old' || this.isMultipleGstin() || this.mode === 'new') {
-        const addr = (g.registeredAddress || ((this.mode === 'old' || i === 0) ? this.form.address : '') || '').trim();
+        // Each GSTIN has its own registeredAddress. The shared form.address mirrors
+        // only the currently-selected GSTIN in the bottom-section selector.
+        const addr = (g.registeredAddress || (i === this.selectedGstinAddressIndex ? this.form.address : '') || '').trim();
         const isAddrRequired = this.mode !== 'old' || g.persistedDetail || Boolean(g.gstin);
         if (isAddrRequired) {
           if (!addr) {
@@ -2108,7 +2118,10 @@ export class CustomerRegistrationComponent implements OnInit, OnDestroy {
           continue;
         }
         if (g.duplicateStatus === 'duplicate' || g.duplicateStatus === 'checking' || g.duplicateStatus === 'unavailable') return false;
-        const gstinAddr = (g.registeredAddress || (i === this.selectedGstinAddressIndex ? this.form.address : '') || this.form.address || '').trim();
+        // Each GSTIN has its own address. The bottom form.address mirrors the
+        // currently-selected GSTIN, so use it only for that one; for all others
+        // rely exclusively on g.registeredAddress.
+        const gstinAddr = (g.registeredAddress || (i === this.selectedGstinAddressIndex ? this.form.address : '') || '').trim();
         if (!gstinAddr || gstinAddr.length > 100) return false;
         const gstin = normalizeDocumentNumber(g.gstin);
         if (!gstin || !gstinRe.test(gstin) || gstin.length !== 15) return false;

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import '@angular/compiler';
 import { ChangeDetectorRef } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -693,11 +694,11 @@ describe('CustomerRegistrationComponent - Submission and Loading State', () => {
 
       component.handleGstinChange(0, { gstin: '27ABCDE1234F1Z5' });
       component.addGstin();
-      component.handleGstinChange(1, { gstin: '07ABCDE1234F1Z5' });
+      component.handleGstinChange(1, { gstin: '07ABCDE1234F1Z5', registeredAddress: 'Delhi Branch Road' });
       component.addGstin();
-      component.handleGstinChange(2, { gstin: '29ABCDE1234F1Z5' });
+      component.handleGstinChange(2, { gstin: '29ABCDE1234F1Z5', registeredAddress: 'Bangalore Road' });
       component.addGstin();
-      component.handleGstinChange(3, { gstin: '06ABCDE1234F1Z5' });
+      component.handleGstinChange(3, { gstin: '06ABCDE1234F1Z5', registeredAddress: 'Gurgaon Road' });
       component.removeGstin(2);
 
       expect(component.verifiedCustomerCode).toBe('SAEB');

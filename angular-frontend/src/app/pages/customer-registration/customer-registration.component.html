@@ -677,7 +677,10 @@
 
                 <!-- Row 2: Address | City | Pincode -->
                 <div *ngIf="mode !== 'ownership'" class="field">
-                    <div *ngIf="mode === 'old' || isMultipleGstin()" style="margin-bottom: 8px;">
+                    <!-- The GSTIN-address selector is shown only in Update Code (old) mode.
+                         In New Entry mode each GSTIN already has its own address field in the
+                         top card, so the bottom field simply mirrors the first GSTIN's address. -->
+                    <div *ngIf="mode === 'old' && isMultipleGstin()" style="margin-bottom: 8px;">
                         <label for="addressGstinSelect" style="font-weight: 500; font-size: 0.85rem; color: var(--text, #334155); display: block; margin-bottom: 4px;">Address for GSTIN: <b>*</b></label>
                         <div class="control">
                             <select id="addressGstinSelect" class="form-select" [ngModel]="selectedGstinAddressIndex" (ngModelChange)="onSelectGstinAddress($event)"
@@ -689,7 +692,14 @@
                             </select>
                         </div>
                     </div>
-                    <label for="address">Address <b>*</b></label>
+                    <label for="address">
+                        <ng-container *ngIf="mode === 'old' && isMultipleGstin(); else addressLabelDefault">
+                            Address for {{ (gstins[selectedGstinAddressIndex]?.gstin) || ('GSTIN ' + (selectedGstinAddressIndex + 1)) }}
+                            <span *ngIf="gstins[selectedGstinAddressIndex]?.state"> ({{ gstins[selectedGstinAddressIndex].state }})</span>
+                        </ng-container>
+                        <ng-template #addressLabelDefault>Address</ng-template>
+                        <b>*</b>
+                    </label>
                     <div class="control" [class.invalid]="errors['address']">
                         <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"
                             viewBox="0 0 24 24">
