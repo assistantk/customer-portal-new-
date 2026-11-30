@@ -115,7 +115,7 @@
                                         </svg>
                                         <span class="gstin-upload-text">
                                             {{ g.scanning ? 'Processing...' : (g.scanStatus === 'success' ? 'Uploaded' :
-                                            (mode === 'old' ? (g.persistedDetail ? 'Upload GSTIN (Optional)' : 'Upload GSTIN *') : 'Upload GSTIN')) }}
+                                            (mode === 'old' ? 'Upload GSTIN (Optional)' : 'Upload GSTIN')) }}
                                         </span>
                                         <span *ngIf="g.file || g.existingFileName" class="gstin-upload-file">
                                             <svg width="11" height="11" fill="none" stroke="currentColor"

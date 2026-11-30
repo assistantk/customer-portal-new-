@@ -397,6 +397,21 @@ describe('CustomerRegistrationComponent - Submission and Loading State', () => {
       expect(customerServiceMock.updateOldCustomerJDBC.mock.calls[0][0].operatingDivision).toBeUndefined();
     });
 
+    it('allows adding a GSTIN in an update without uploading its document', () => {
+      component.gstins.push({
+        state: 'Delhi',
+        gstin: '07ABCDE1234F1Z5',
+        registeredAddress: 'New Delhi address',
+        file: null,
+        existingFileName: '',
+        scanning: false,
+        scanStatus: 'idle',
+        scanError: ''
+      });
+
+      expect(component.validate()).toBe(true);
+    });
+
     it('rejects repeated GSTINs in an existing-record update', () => {
       component.gstins.push({
         state: 'Maharashtra',
