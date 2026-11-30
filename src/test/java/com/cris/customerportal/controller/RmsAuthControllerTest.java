@@ -7,6 +7,7 @@ import com.cris.customerportal.dto.RmsValidateUserRequest;
 import com.cris.customerportal.dto.RmsVerifyOtpRequest;
 import com.cris.customerportal.config.AuthInterceptor;
 import com.cris.customerportal.service.CaptchaService;
+import com.cris.customerportal.service.ActiveUserSessionRegistry;
 import com.cris.customerportal.service.RmsApiClient;
 import com.cris.customerportal.service.RmsApiException;
 import com.cris.customerportal.service.RmsAuthOrchestrator;
@@ -20,6 +21,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -30,12 +32,14 @@ class RmsAuthControllerTest {
     private AuthController controller;
     private RmsAuthOrchestrator orchestrator;
     private CaptchaService captchaService;
+    private ActiveUserSessionRegistry sessionRegistry;
     private HttpServletRequest request;
     private HttpSession session;
 
     @BeforeEach
     void setUp() {
         captchaService = mock(CaptchaService.class);
+        sessionRegistry = new ActiveUserSessionRegistry();
 
         RmsApiClient mockClient = mock(RmsApiClient.class);
         RmsApiResponse termAccepted = new RmsApiResponse();
@@ -57,12 +61,15 @@ class RmsAuthControllerTest {
         when(mockClient.verifyOtp(any(com.cris.customerportal.dto.RmsOtpVerifyRequest.class)))
                 .thenReturn(credentialsAccepted);
         orchestrator = spy(new RmsAuthOrchestrator(mockClient, "FREIGHTCOD"));
-        controller = new AuthController(captchaService, orchestrator, false);
+        controller = new AuthController(captchaService, orchestrator, false, sessionRegistry);
 
         request = mock(HttpServletRequest.class);
         session = mock(HttpSession.class);
         when(request.getSession(true)).thenReturn(session);
         when(request.getSession(false)).thenReturn(session);
+        when(request.getSession()).thenReturn(session);
+        when(request.getRemoteAddr()).thenReturn("127.0.0.1");
+        stubSession(session, "http-session-id");
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -111,7 +118,11 @@ class RmsAuthControllerTest {
         ResponseEntity<?> response = controller.validateUser(req, request);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
-        verify(orchestrator).validateCredentials("SREEJU", "test@123", "TKD", "10.55.66.77");
+        org.mockito.InOrder loginOrder = inOrder(request, session, orchestrator);
+        loginOrder.verify(request).changeSessionId();
+        loginOrder.verify(session).getId();
+        loginOrder.verify(orchestrator).validateCredentials(
+                "SREEJU", "test@123", "TKD", "10.55.66.77", "http-session-id");
     }
 
     @Test
@@ -125,13 +136,14 @@ class RmsAuthControllerTest {
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         assertEquals("CAPTCHA validation failed. Please refresh and try again.",
                 ((Map<?, ?>) response.getBody()).get("message"));
-        verify(orchestrator, never()).validateCredentials(anyString(), anyString(), anyString());
+        verify(orchestrator, never()).validateCredentials(
+                anyString(), anyString(), anyString(), anyString(), anyString());
         verify(session, never()).setAttribute(eq(AuthController.RMS_SESSION_CONTEXT_KEY), any());
     }
 
     @Test
     void validateUser_requiresHttpsBeforeCaptchaOrCredentialValidationWhenEnabled() {
-        controller = new AuthController(captchaService, orchestrator, true);
+        controller = new AuthController(captchaService, orchestrator, true, sessionRegistry);
         RmsValidateUserRequest req = new RmsValidateUserRequest("SREEJU", "test@123", "TKD");
         req.setCaptchaInput("AbCd23");
 
@@ -149,7 +161,8 @@ class RmsAuthControllerTest {
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         verify(captchaService, never()).consumeChallenge(any(), anyString());
-        verify(orchestrator, never()).validateCredentials(anyString(), anyString(), anyString());
+        verify(orchestrator, never()).validateCredentials(
+                anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -169,7 +182,8 @@ class RmsAuthControllerTest {
         when(captchaService.consumeChallenge(session, "AbCd23")).thenReturn(true);
         String rmsRejection = "YOUR USER ID OR PASSWORD IS INCORRECT.";
         doThrow(new RmsAuthOrchestrator.InvalidRmsCredentialsException(rmsRejection))
-                .when(orchestrator).validateCredentials("SREEJU", "wrong", "TKD");
+                .when(orchestrator).validateCredentials(
+                        eq("SREEJU"), eq("wrong"), eq("TKD"), anyString(), anyString());
 
         ResponseEntity<?> response = controller.validateUser(req, request);
 
@@ -186,7 +200,8 @@ class RmsAuthControllerTest {
         req.setCaptchaInput("AbCd23");
         when(captchaService.consumeChallenge(session, "AbCd23")).thenReturn(true);
         doThrow(new RmsAuthOrchestrator.InvalidRmsCredentialsException("Invalid Division Code."))
-                .when(orchestrator).validateCredentials("SREEJU", "test@123", "NONEXISTENT_DIV");
+                .when(orchestrator).validateCredentials(
+                        eq("SREEJU"), eq("test@123"), eq("NONEXISTENT_DIV"), anyString(), anyString());
 
         ResponseEntity<?> response = controller.validateUser(req, request);
 
@@ -305,14 +320,14 @@ class RmsAuthControllerTest {
         Map<?, ?> body = (Map<?, ?>) response.getBody();
         assertNotNull(body);
         assertTrue((Boolean) body.get("success"));
-        verify(request).changeSessionId();
+        verify(request, never()).changeSessionId();
         verify(session).setAttribute(AuthController.AUTH_SESSION_KEY, authenticatedUser);
         verify(session).setMaxInactiveInterval(4 * 60 * 60);
         verify(session, never()).invalidate();
     }
 
     @Test
-    void verifyOtp_sameUserCanAuthenticateAnIndependentSecondSession() {
+    void verifyOtp_secondLoginSupersedesFirstSession() {
         AuthUserDto authenticatedUser = new AuthUserDto(
                 "SREEJU", "SREEJU KRISHNAN", "SR-DCM", "Y", "sreeju@cris.org.in", "9910303868");
         doReturn(authenticatedUser).when(orchestrator)
@@ -320,12 +335,14 @@ class RmsAuthControllerTest {
 
         HttpSession firstSession = mock(HttpSession.class);
         HttpServletRequest firstRequest = mock(HttpServletRequest.class);
+        stubSession(firstSession, "device-a-session");
         when(firstRequest.getSession(false)).thenReturn(firstSession);
         RmsAuthSessionContext firstContext = otpPendingContext();
         when(firstSession.getAttribute(AuthController.RMS_SESSION_CONTEXT_KEY)).thenReturn(firstContext);
 
         HttpSession secondSession = mock(HttpSession.class);
         HttpServletRequest secondRequest = mock(HttpServletRequest.class);
+        stubSession(secondSession, "device-b-session");
         when(secondRequest.getSession(false)).thenReturn(secondSession);
         RmsAuthSessionContext secondContext = otpPendingContext();
         when(secondSession.getAttribute(AuthController.RMS_SESSION_CONTEXT_KEY)).thenReturn(secondContext);
@@ -335,12 +352,14 @@ class RmsAuthControllerTest {
 
         assertEquals(HttpStatus.OK, firstResponse.getStatusCode());
         assertEquals(HttpStatus.OK, secondResponse.getStatusCode());
-        verify(firstRequest).changeSessionId();
-        verify(secondRequest).changeSessionId();
+        verify(firstRequest, never()).changeSessionId();
+        verify(secondRequest, never()).changeSessionId();
         verify(firstSession).setAttribute(AuthController.AUTH_SESSION_KEY, authenticatedUser);
         verify(secondSession).setAttribute(AuthController.AUTH_SESSION_KEY, authenticatedUser);
-        verify(firstSession, never()).invalidate();
+        verify(firstSession).invalidate();
         verify(secondSession, never()).invalidate();
+        assertFalse(sessionRegistry.isSessionActive("SREEJU", firstSession));
+        assertTrue(sessionRegistry.isSessionActive("SREEJU", secondSession));
     }
 
     @Test
@@ -386,6 +405,21 @@ class RmsAuthControllerTest {
         context.setStep(RmsAuthSessionContext.Step.OTP_PENDING);
         context.setSelectedDesignation("SR-DCM");
         return context;
+    }
+
+    private void stubSession(HttpSession session, String sessionId) {
+        Map<String, Object> attributes = new HashMap<>();
+        when(session.getId()).thenReturn(sessionId);
+        when(session.getAttribute(anyString())).thenAnswer(invocation ->
+                attributes.get(invocation.getArgument(0)));
+        doAnswer(invocation -> {
+            attributes.put(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(session).setAttribute(anyString(), any());
+        doAnswer(invocation -> {
+            attributes.remove(invocation.getArgument(0));
+            return null;
+        }).when(session).removeAttribute(anyString());
     }
 
     @Test
@@ -482,12 +516,14 @@ class RmsAuthControllerTest {
         when(secondRequest.getSession(false)).thenReturn(secondSession);
         when(secondSession.getAttribute(AuthController.AUTH_SESSION_KEY)).thenReturn(user);
         when(secondRequest.getRequestURI()).thenReturn("/api/customers/lookup");
+        ActiveUserSessionRegistry mockRegistry = mock(ActiveUserSessionRegistry.class);
+        when(mockRegistry.isSessionActive("SREEJU", secondSession)).thenReturn(true);
 
         ResponseEntity<?> response = controller.logout(firstRequest);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         verify(firstSession).invalidate();
-        assertTrue(new AuthInterceptor().preHandle(secondRequest, secondResponse, new Object()));
+        assertTrue(new AuthInterceptor(mockRegistry).preHandle(secondRequest, secondResponse, new Object()));
         verify(secondSession, never()).invalidate();
     }
 

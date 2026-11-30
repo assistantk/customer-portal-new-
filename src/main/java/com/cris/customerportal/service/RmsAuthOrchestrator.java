@@ -45,7 +45,6 @@ public class RmsAuthOrchestrator {
 
     private final ConcurrentMap<String, Long> otpResendAllowedAt = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Object> otpUserLocks = new ConcurrentHashMap<>();
-    private final ThreadLocal<String> currentClientId = new ThreadLocal<>();
 
     public RmsAuthOrchestrator(
             RmsApiClient rmsApiClient,
@@ -73,36 +72,28 @@ public class RmsAuthOrchestrator {
     // ─────────────────────────────────────────────────
 
     /**
-     * Pre-login session termination via ATSESNMNTC followed by credential validation via ATVLDTUSER.
-     * Sets the request dynamic client ID and delegates to {@link #validateCredentials(String, String, String)}.
-     */
-    public RmsAuthSessionContext validateCredentials(
-            String userId, String password, String divisionCode, String clientId) {
-        try {
-            currentClientId.set(clientId);
-            return validateCredentials(userId, password, divisionCode);
-        } finally {
-            currentClientId.remove();
-        }
-    }
-
-    /**
      * Validates the user's credentials via ATVLDTUSER after pre-login session termination via ATSESNMNTC.
      *
      * @param userId       User-entered User ID
      * @param password     Plain-text password
      * @param divisionCode Location / division code (F_LOCN), e.g. "TKD", "NGP"
+     * @param clientId     Dynamic client ID shared by ATSESNMNTC and ATVLDTUSER
+     * @param sessionId    Current servlet HTTP session ID
      * @return populated {@link RmsAuthSessionContext} with {@code step=CREDENTIALS_VALIDATED}
      * @throws RmsApiException                on HTTP or network failure (live mode, no fallback)
      * @throws InvalidRmsCredentialsException on wrong password, unknown user, etc.
      */
-    public RmsAuthSessionContext validateCredentials(String userId, String password, String divisionCode) {
+    public RmsAuthSessionContext validateCredentials(
+            String userId, String password, String divisionCode, String clientId, String sessionId) {
         LOGGER.info("RMS validateCredentials request received");
 
+        if (sessionId == null || sessionId.trim().isEmpty()) {
+            throw new IllegalArgumentException("HTTP session ID is required for RMS credential validation.");
+        }
+
         String normalizedUserId = (userId != null) ? userId.trim().toUpperCase(Locale.ROOT) : "";
-        String reqClientId = currentClientId.get();
-        String effectiveClientId = (reqClientId != null && !reqClientId.trim().isEmpty())
-                ? reqClientId.trim()
+        String effectiveClientId = (clientId != null && !clientId.trim().isEmpty())
+                ? clientId.trim()
                 : (configuredClientId != null ? configuredClientId : "1.1.1.1");
 
         // ─────────────────────────────────────────────────────────────
@@ -113,10 +104,7 @@ public class RmsAuthOrchestrator {
         RmsApiResponse termResponse = rmsApiClient.terminateAllSessions(termReq);
 
         if (termResponse == null) {
-            LOGGER.debug("No session termination response provided (mock client detected); defaulting to success");
-            termResponse = new RmsApiResponse();
-            termResponse.setStatus("S");
-            termResponse.setErrorNo("0");
+            throw new RmsApiException("RMS session termination service returned no response.");
         }
 
         if (!termResponse.isSessionTerminationSuccessful()) {
@@ -145,10 +133,7 @@ public class RmsAuthOrchestrator {
         req.setF_APLYDATE(applyDate);
         req.setF_ENTYSRVC("FRT_CODE");
         req.setF_CLNTID(effectiveClientId);
-
-        if (termResponse.getSesnNumb() != null && !termResponse.getSesnNumb().trim().isEmpty()) {
-            req.setF_SESNNUMB(termResponse.getSesnNumb().trim());
-        }
+        req.setF_SESNNUMB(sessionId.trim());
 
         RmsApiResponse response = rmsApiClient.validateUser(req);
 
@@ -167,8 +152,10 @@ public class RmsAuthOrchestrator {
             throw new InvalidRmsCredentialsException("No designations found for your account. Please contact your administrator.");
         }
 
-        if (response.getSesnNumb() != null && !response.getSesnNumb().trim().isEmpty()) {
-            req.setF_SESNNUMB(response.getSesnNumb().trim());
+        String rmsSessionNumber = response.getSesnNumb();
+        RmsLoginRequest logoutRequest = new RmsLoginRequest(req);
+        if (rmsSessionNumber != null && !rmsSessionNumber.trim().isEmpty()) {
+            logoutRequest.setF_SESNNUMB(rmsSessionNumber.trim());
         }
 
         RmsAuthSessionContext ctx = new RmsAuthSessionContext();
@@ -178,10 +165,11 @@ public class RmsAuthOrchestrator {
         ctx.setEmail(response.getEmail());
         ctx.setMobileNo(response.getMobileNo());
         ctx.setDesignations(rawDesignations);
-        ctx.setSessionNumber(req.getF_SESNNUMB());
+        ctx.setSessionNumber(rmsSessionNumber != null && !rmsSessionNumber.trim().isEmpty()
+                ? rmsSessionNumber.trim() : sessionId.trim());
         ctx.setClientId(effectiveClientId);
         ctx.setStep(RmsAuthSessionContext.Step.CREDENTIALS_VALIDATED);
-        ctx.setLoginRequest(req);
+        ctx.setLoginRequest(logoutRequest);
 
         LOGGER.info("ATVLDTUSER accepted; designation count={}", rawDesignations.size());
         return ctx;

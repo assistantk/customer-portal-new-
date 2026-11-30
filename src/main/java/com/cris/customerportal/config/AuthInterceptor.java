@@ -16,12 +16,8 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private final ActiveUserSessionRegistry sessionRegistry;
 
-    public AuthInterceptor() {
-        this(null);
-    }
-
     @Autowired
-    public AuthInterceptor(@Autowired(required = false) ActiveUserSessionRegistry sessionRegistry) {
+    public AuthInterceptor(ActiveUserSessionRegistry sessionRegistry) {
         this.sessionRegistry = sessionRegistry;
     }
 
@@ -40,12 +36,14 @@ public class AuthInterceptor implements HandlerInterceptor {
             return false;
         }
 
-        if (sessionRegistry != null && !sessionRegistry.isSessionActive(user.getUserId(), session)) {
+        if (!sessionRegistry.isSessionActive(user.getUserId(), session)) {
             try {
                 session.removeAttribute(AuthController.AUTH_SESSION_KEY);
                 session.removeAttribute(AuthController.RMS_LOGOUT_CONTEXT_KEY);
                 session.invalidate();
-            } catch (Exception ignored) {}
+            } catch (IllegalStateException ignored) {
+                // A concurrent login may already have invalidated this session.
+            }
             writeUnauthorized(response, "SESSION_SUPERSEDED",
                     "Your session has been terminated because this account was logged in from another device.");
             return false;

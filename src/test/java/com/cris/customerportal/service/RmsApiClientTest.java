@@ -57,6 +57,7 @@ class RmsApiClientTest {
             request.setF_USERID("DYNAMIC");
             request.setF_PSWD("runtime-password");
             request.setF_APLYDATE("02-11-2026");
+            request.setF_SESNNUMB("server-http-session-abc");
 
             RmsApiResponse response = client.validateUser(request);
             JsonNode sent = new ObjectMapper().readTree(requestBody.get());
@@ -70,6 +71,7 @@ class RmsApiClientTest {
             assertEquals("S", sent.path("F_OPTN").asText());
             assertEquals("ATVLDTUSER", sent.path("F_SRVCNAME").asText());
             assertEquals("FRT_CODE", sent.path("F_ENTYSRVC").asText());
+            assertEquals("server-http-session-abc", sent.path("F_SESNNUMB").asText());
             assertTrue(response.isCredentialValidationSuccessful("DYNAMIC"));
             assertEquals(java.util.Collections.singletonList("SR-DCM"), response.extractRoleIds());
         } finally {

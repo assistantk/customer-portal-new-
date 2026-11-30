@@ -11,3 +11,18 @@ export function isSecureApiTransport(pageUrl: string, apiBaseUrl: string): boole
     return false;
   }
 }
+
+export function getHttpsUpgradeUrl(pageUrl: string): string | null {
+  try {
+    const page = new URL(pageUrl);
+    if (page.protocol !== 'http:' || (page.port !== '' && page.port !== '80')) {
+      return null;
+    }
+
+    page.protocol = 'https:';
+    page.port = '';
+    return page.toString();
+  } catch {
+    return null;
+  }
+}

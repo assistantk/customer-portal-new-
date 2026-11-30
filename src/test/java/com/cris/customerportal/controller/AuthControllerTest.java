@@ -1,6 +1,7 @@
 package com.cris.customerportal.controller;
 
 import com.cris.customerportal.service.CaptchaService;
+import com.cris.customerportal.service.ActiveUserSessionRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -50,6 +51,66 @@ class AuthControllerTest {
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         assertEquals("HTTPS is required for credential submission.",
                 ((Map<?, ?>) response.getBody()).get("message"));
+        verifyNoInteractions(captchaService);
+    }
+
+    @Test
+    void trustedTlsProxyCanIdentifyHttpsUsingXForwardedProto() {
+        controller = new AuthController(
+                captchaService, null, true, new ActiveUserSessionRegistry(), "10.0.0.5");
+        when(request.getRemoteAddr()).thenReturn("10.0.0.5");
+        when(request.getHeader("X-Forwarded-Proto")).thenReturn("https");
+        com.cris.customerportal.dto.RmsValidateUserRequest loginRequest =
+                new com.cris.customerportal.dto.RmsValidateUserRequest("RAILUSER", "password", "TKD");
+        loginRequest.setCaptchaInput("ABCD");
+
+        ResponseEntity<?> response = controller.validateUser(loginRequest, request);
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.getStatusCode());
+    }
+
+    @Test
+    void trustedTlsProxyCanIdentifyHttpsUsingForwardedProtocol() {
+        controller = new AuthController(
+                captchaService, null, true, new ActiveUserSessionRegistry(), "10.0.0.5");
+        when(request.getRemoteAddr()).thenReturn("10.0.0.5");
+        when(request.getHeader("Forwarded")).thenReturn("for=192.0.2.10;proto=https");
+        com.cris.customerportal.dto.RmsValidateUserRequest loginRequest =
+                new com.cris.customerportal.dto.RmsValidateUserRequest("RAILUSER", "password", "TKD");
+        loginRequest.setCaptchaInput("ABCD");
+
+        ResponseEntity<?> response = controller.validateUser(loginRequest, request);
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.getStatusCode());
+    }
+
+    @Test
+    void forwardedHttpsHeaderFromUntrustedPeerIsRejected() {
+        controller = new AuthController(
+                captchaService, null, true, new ActiveUserSessionRegistry(), "10.0.0.5");
+        when(request.getRemoteAddr()).thenReturn("10.0.0.6");
+        when(request.getHeader("X-Forwarded-Proto")).thenReturn("https");
+        com.cris.customerportal.dto.RmsValidateUserRequest loginRequest =
+                new com.cris.customerportal.dto.RmsValidateUserRequest("RAILUSER", "password", "TKD");
+
+        ResponseEntity<?> response = controller.validateUser(loginRequest, request);
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        verifyNoInteractions(captchaService);
+    }
+
+    @Test
+    void trustedProxyRejectsAmbiguousForwardedProtocolValues() {
+        controller = new AuthController(
+                captchaService, null, true, new ActiveUserSessionRegistry(), "10.0.0.5");
+        when(request.getRemoteAddr()).thenReturn("10.0.0.5");
+        when(request.getHeader("Forwarded")).thenReturn("proto=https;proto=http");
+        com.cris.customerportal.dto.RmsValidateUserRequest loginRequest =
+                new com.cris.customerportal.dto.RmsValidateUserRequest("RAILUSER", "password", "TKD");
+
+        ResponseEntity<?> response = controller.validateUser(loginRequest, request);
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         verifyNoInteractions(captchaService);
     }
 

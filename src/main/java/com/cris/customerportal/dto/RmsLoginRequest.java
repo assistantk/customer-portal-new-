@@ -66,6 +66,26 @@ public class RmsLoginRequest implements Serializable {
 
     public RmsLoginRequest() {}
 
+    public RmsLoginRequest(RmsLoginRequest source) {
+        this.F_LOCN = source.F_LOCN;
+        this.F_USERID = source.F_USERID;
+        this.F_PSWD = source.F_PSWD;
+        this.F_APLYDATE = source.F_APLYDATE;
+        this.F_OPTN = source.F_OPTN;
+        this.F_ROLEID = source.F_ROLEID;
+        this.F_VRSN = source.F_VRSN;
+        this.F_FLAG = source.F_FLAG;
+        this.F_VALDFLAG = source.F_VALDFLAG;
+        this.F_RMSTMSFLAG = source.F_RMSTMSFLAG;
+        this.F_CLNTID = source.F_CLNTID;
+        this.F_COMMITFLAG = source.F_COMMITFLAG;
+        this.F_FUNCDESC = source.F_FUNCDESC;
+        this.F_SRVCNAME = source.F_SRVCNAME;
+        this.F_SESNNUMB = source.F_SESNNUMB;
+        this.F_FLINFLAG = source.F_FLINFLAG;
+        this.F_ENTYSRVC = source.F_ENTYSRVC;
+    }
+
     public String getF_LOCN()       { return F_LOCN; }
     public void setF_LOCN(String v) { this.F_LOCN = v; }
 

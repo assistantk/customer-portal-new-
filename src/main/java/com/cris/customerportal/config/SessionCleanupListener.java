@@ -29,29 +29,18 @@ public class SessionCleanupListener implements HttpSessionListener {
 
     @Override
     public void sessionCreated(HttpSessionEvent se) {
-        LOGGER.debug("HttpSession created: id={}", se.getSession().getId());
+        LOGGER.debug("HttpSession created");
     }
 
     @Override
     public void sessionDestroyed(HttpSessionEvent se) {
         HttpSession session = se.getSession();
         String sessionId = session.getId();
-        LOGGER.debug("HttpSession destroyed: id={}", sessionId);
+        LOGGER.debug("HttpSession destroyed");
 
         if (sessionRegistry != null) {
-            try {
-                Object userIdObj = session.getAttribute(ActiveUserSessionRegistry.SESSION_USER_ATTRIBUTE);
-                Object tokenObj = session.getAttribute(ActiveUserSessionRegistry.SESSION_TOKEN_ATTRIBUTE);
-                if (userIdObj != null) {
-                    String userId = userIdObj.toString();
-                    String token = tokenObj != null ? tokenObj.toString() : null;
-                    LOGGER.info("Cleaning up active session on session destruction: user={} sessionId={}", userId, sessionId);
-                    sessionRegistry.unregisterSession(userId, sessionId, token);
-                }
-            } catch (Exception ex) {
-                LOGGER.debug("Session attribute access failed during sessionDestroyed (session may already be invalidated): {}",
-                        ex.getMessage());
-            }
+            LOGGER.info("Cleaning up active session on session destruction");
+            sessionRegistry.unregisterSessionById(sessionId);
         }
     }
 }

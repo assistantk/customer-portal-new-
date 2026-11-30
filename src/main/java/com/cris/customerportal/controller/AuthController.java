@@ -23,6 +23,10 @@ import org.springframework.web.bind.annotation.*;
 import com.cris.customerportal.service.ActiveUserSessionRegistry;
 
 import java.util.HashMap;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.UUID;
 
@@ -48,6 +52,7 @@ public class AuthController {
     private final RmsAuthOrchestrator rmsAuthOrchestrator;
     private final boolean requireHttps;
     private final ActiveUserSessionRegistry sessionRegistry;
+    private final Set<String> trustedHttpsProxyAddresses;
 
     public AuthController(CaptchaService captchaService) {
         this(captchaService, null, false, new ActiveUserSessionRegistry());
@@ -71,11 +76,21 @@ public class AuthController {
             CaptchaService captchaService,
             @Autowired(required = false) RmsAuthOrchestrator rmsAuthOrchestrator,
             @Value("${app.security.require-https:true}") boolean requireHttps,
-            @Autowired(required = false) ActiveUserSessionRegistry sessionRegistry) {
+            ActiveUserSessionRegistry sessionRegistry,
+            @Value("${app.security.trusted-https-proxy-addresses:}") String trustedHttpsProxyAddresses) {
         this.captchaService = captchaService;
         this.rmsAuthOrchestrator = rmsAuthOrchestrator;
         this.requireHttps = requireHttps;
-        this.sessionRegistry = sessionRegistry != null ? sessionRegistry : new ActiveUserSessionRegistry();
+        this.sessionRegistry = sessionRegistry;
+        this.trustedHttpsProxyAddresses = parseTrustedProxyAddresses(trustedHttpsProxyAddresses);
+    }
+
+    public AuthController(
+            CaptchaService captchaService,
+            RmsAuthOrchestrator rmsAuthOrchestrator,
+            boolean requireHttps,
+            ActiveUserSessionRegistry sessionRegistry) {
+        this(captchaService, rmsAuthOrchestrator, requireHttps, sessionRegistry, "");
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -138,11 +153,12 @@ public class AuthController {
 
         try {
             String clientId = extractClientId(request);
-            RmsAuthSessionContext ctx = rmsAuthOrchestrator.validateCredentials(
-                    userId.trim(), password, divisionCode.trim(), clientId);
-
+            HttpSession session = request.getSession();
             request.changeSessionId();
-            HttpSession session = request.getSession(true);
+            String sessionId = session.getId();
+            RmsAuthSessionContext ctx = rmsAuthOrchestrator.validateCredentials(
+                    userId.trim(), password, divisionCode.trim(), clientId, sessionId);
+
             session.setAttribute(RMS_SESSION_CONTEXT_KEY, ctx);
             session.setMaxInactiveInterval(1800); // 30 min during auth flow
 
@@ -426,27 +442,33 @@ public class AuthController {
             String clientIp = extractClientIp(request);
             AuthUserDto authenticatedUser = rmsAuthOrchestrator.verifyOtp(ctx, otp.trim(), clientIp);
 
-            // Rotate the session ID while retaining this browser's session and load-balancer affinity.
             session.removeAttribute(RMS_SESSION_CONTEXT_KEY);
-            request.changeSessionId();
+
+            String sessionToken = UUID.randomUUID().toString();
+            session.setAttribute(ActiveUserSessionRegistry.SESSION_USER_ATTRIBUTE, authenticatedUser.getUserId());
+            session.setAttribute(ActiveUserSessionRegistry.SESSION_TOKEN_ATTRIBUTE, sessionToken);
+            ActiveUserSessionRegistry.ActiveSessionRecord activeSession = sessionRegistry.registerSession(
+                    authenticatedUser.getUserId(),
+                    session.getId(),
+                    sessionToken,
+                    session);
+            if (activeSession == null || !sessionRegistry.isSessionActive(authenticatedUser.getUserId(), session)) {
+                try {
+                    session.invalidate();
+                } catch (IllegalStateException ignored) {
+                    LOGGER.debug("New session was already invalidated after a concurrent login");
+                }
+                Map<String, Object> body = new HashMap<>();
+                body.put("success", false);
+                body.put("message", "This login was superseded by another login. Please try again.");
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+            }
+
             session.setAttribute(AUTH_SESSION_KEY, authenticatedUser);
             if (ctx.getLoginRequest() != null) {
                 session.setAttribute(RMS_LOGOUT_CONTEXT_KEY, ctx.getLoginRequest());
             }
             session.setMaxInactiveInterval(AUTHENTICATED_SESSION_TIMEOUT_SECONDS);
-
-            // Register single active session in registry
-            String sessionToken = UUID.randomUUID().toString();
-            session.setAttribute(ActiveUserSessionRegistry.SESSION_USER_ATTRIBUTE, authenticatedUser.getUserId());
-            session.setAttribute(ActiveUserSessionRegistry.SESSION_TOKEN_ATTRIBUTE, sessionToken);
-            if (sessionRegistry != null) {
-                sessionRegistry.registerSession(
-                        authenticatedUser.getUserId(),
-                        session.getId(),
-                        sessionToken,
-                        session,
-                        clientIp);
-            }
 
             LOGGER.info("User successfully verified OTP. Status: {}. Authenticated session established.",
                     HttpStatus.OK.value());
@@ -521,7 +543,7 @@ public class AuthController {
         String sessionToken = (String) session.getAttribute(ActiveUserSessionRegistry.SESSION_TOKEN_ATTRIBUTE);
         String sessionId = session.getId();
 
-        if (user != null && user.getUserId() != null && sessionRegistry != null) {
+        if (user != null && user.getUserId() != null) {
             sessionRegistry.unregisterSession(user.getUserId(), sessionId, sessionToken);
         }
 
@@ -558,13 +580,15 @@ public class AuthController {
         if (session != null) {
             AuthUserDto user = (AuthUserDto) session.getAttribute(AUTH_SESSION_KEY);
             if (user != null) {
-                if (sessionRegistry != null && !sessionRegistry.isSessionActive(user.getUserId(), session)) {
+                if (!sessionRegistry.isSessionActive(user.getUserId(), session)) {
                     LOGGER.warn("Session superseded for user {} on checkSession", user.getUserId());
                     try {
                         session.removeAttribute(AUTH_SESSION_KEY);
                         session.removeAttribute(RMS_LOGOUT_CONTEXT_KEY);
                         session.invalidate();
-                    } catch (Exception ignored) {}
+                    } catch (IllegalStateException ignored) {
+                        LOGGER.debug("Superseded session was already invalidated");
+                    }
                     Map<String, Object> body = new HashMap<>();
                     body.put("success", false);
                     body.put("authenticated", false);
@@ -629,13 +653,60 @@ public class AuthController {
     }
 
     private ResponseEntity<?> requireHttps(HttpServletRequest request) {
-        if (requireHttps && (request == null || !request.isSecure())) {
+        if (requireHttps && !isSecureRequest(request)) {
             Map<String, Object> body = new HashMap<>();
             body.put("success", false);
             body.put("message", "HTTPS is required for credential submission.");
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
         }
         return null;
+    }
+
+    private boolean isSecureRequest(HttpServletRequest request) {
+        if (request == null) {
+            return false;
+        }
+        if (request.isSecure()) {
+            return true;
+        }
+        if (!trustedHttpsProxyAddresses.contains(request.getRemoteAddr())) {
+            return false;
+        }
+
+        String forwardedProto = request.getHeader("X-Forwarded-Proto");
+        if (forwardedProto != null) {
+            return "https".equalsIgnoreCase(forwardedProto.trim());
+        }
+
+        String forwarded = request.getHeader("Forwarded");
+        if (forwarded == null || forwarded.contains(",")) {
+            return false;
+        }
+        String protocol = null;
+        for (String parameter : forwarded.split(";")) {
+            int separator = parameter.indexOf('=');
+            if (separator <= 0 || !"proto".equalsIgnoreCase(parameter.substring(0, separator).trim())) {
+                continue;
+            }
+            if (protocol != null) {
+                return false;
+            }
+            protocol = parameter.substring(separator + 1).trim();
+            if (protocol.length() >= 2 && protocol.startsWith("\"") && protocol.endsWith("\"")) {
+                protocol = protocol.substring(1, protocol.length() - 1);
+            }
+        }
+        return "https".equalsIgnoreCase(protocol);
+    }
+
+    private static Set<String> parseTrustedProxyAddresses(String addresses) {
+        if (addresses == null || addresses.trim().isEmpty()) {
+            return Collections.emptySet();
+        }
+        return Arrays.stream(addresses.split(","))
+                .map(String::trim)
+                .filter(address -> !address.isEmpty())
+                .collect(Collectors.toSet());
     }
 
     private String sanitizeForLog(String input) {

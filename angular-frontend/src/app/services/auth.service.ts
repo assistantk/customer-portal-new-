@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { BehaviorSubject, Observable, catchError, of, tap, throwError } from 'rxjs';
-import { API_BASE_URL, isSecureApiTransport } from './api-config';
+import { BehaviorSubject, EMPTY, Observable, catchError, of, tap, throwError } from 'rxjs';
+import { API_BASE_URL, getHttpsUpgradeUrl, isSecureApiTransport } from './api-config';
 import { environment } from '../../environments/environment';
 import { ZoneDivisionService } from './zone-division.service';
 import { getDivisionFormSelection } from '../utils/division-codes';
@@ -164,8 +164,9 @@ export class AuthService {
    * Step 1: Validate User ID, Password, and Division Code
    */
   validateUser(userId: string, password: string, divisionCode: string, captchaInput: string): Observable<RmsValidateUserResponse> {
-    if (!this.isSecureLoginTransport()) {
-      return throwError(() => new Error('Secure HTTPS connection required for login.'));
+    const transportFailure = this.secureLoginTransportFailure<RmsValidateUserResponse>();
+    if (transportFailure) {
+      return transportFailure;
     }
 
     return this.http.post<RmsValidateUserResponse>(
@@ -180,9 +181,25 @@ export class AuthService {
     );
   }
 
-  private isSecureLoginTransport(): boolean {
-    return !environment.production ||
-      (typeof window !== 'undefined' && isSecureApiTransport(window.location.href, this.API));
+  private secureLoginTransportFailure<T>(): Observable<T> | null {
+    if (!environment.production) {
+      return null;
+    }
+
+    if (typeof window !== 'undefined'
+        && isSecureApiTransport(window.location.href, this.API)) {
+      return null;
+    }
+
+    if (typeof window !== 'undefined') {
+      const httpsUrl = getHttpsUpgradeUrl(window.location.href);
+      if (httpsUrl) {
+        window.location.replace(httpsUrl);
+        return EMPTY;
+      }
+    }
+
+    return throwError(() => new Error('Secure HTTPS connection required for login.'));
   }
 
   /**
@@ -267,8 +284,9 @@ export class AuthService {
   // ─────────────────────────────────────────────────────────────
 
   login(req: LoginRequest): Observable<AuthResponse> {
-    if (!this.isSecureLoginTransport()) {
-      return throwError(() => new Error('Secure HTTPS connection required for login.'));
+    const transportFailure = this.secureLoginTransportFailure<AuthResponse>();
+    if (transportFailure) {
+      return transportFailure;
     }
 
     return this.http.post<AuthResponse>(`${this.API}/login`, {

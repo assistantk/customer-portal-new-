@@ -2,6 +2,7 @@ package com.cris.customerportal.config;
 
 import com.cris.customerportal.controller.AuthController;
 import com.cris.customerportal.dto.AuthUserDto;
+import com.cris.customerportal.service.ActiveUserSessionRegistry;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
@@ -21,10 +22,13 @@ class AuthInterceptorTest {
     private HttpServletResponse response;
     private HttpSession session;
     private StringWriter responseWriter;
+    private ActiveUserSessionRegistry registry;
 
     @BeforeEach
     void setUp() throws Exception {
-        interceptor = new AuthInterceptor();
+        registry = mock(ActiveUserSessionRegistry.class);
+        when(registry.isSessionActive(anyString(), any(HttpSession.class))).thenReturn(true);
+        interceptor = new AuthInterceptor(registry);
         request = mock(HttpServletRequest.class);
         response = mock(HttpServletResponse.class);
         session = mock(HttpSession.class);
@@ -78,11 +82,15 @@ class AuthInterceptorTest {
     }
 
     @Test
-    void sameSrDcmUserCanAccessProtectedApisThroughIndependentSessions() throws Exception {
+    void secondLoginRevokesThePreviousSessionOnProtectedApis() throws Exception {
         AuthUserDto user = new AuthUserDto("USR1", "Senior DCM", "SR-DCM", "Y");
         user.setDesignation("SR-DCM");
         HttpSession secondSession = mock(HttpSession.class);
         HttpServletRequest secondRequest = mock(HttpServletRequest.class);
+        when(session.getId()).thenReturn("device-a-session");
+        when(session.getAttribute(ActiveUserSessionRegistry.SESSION_TOKEN_ATTRIBUTE)).thenReturn("token-a");
+        when(secondSession.getId()).thenReturn("device-b-session");
+        when(secondSession.getAttribute(ActiveUserSessionRegistry.SESSION_TOKEN_ATTRIBUTE)).thenReturn("token-b");
         when(request.getSession(false)).thenReturn(session);
         when(session.getAttribute(AuthController.AUTH_SESSION_KEY)).thenReturn(user);
         when(request.getRequestURI()).thenReturn("/api/customers/lookup");
@@ -90,10 +98,14 @@ class AuthInterceptorTest {
         when(secondRequest.getSession(false)).thenReturn(secondSession);
         when(secondSession.getAttribute(AuthController.AUTH_SESSION_KEY)).thenReturn(user);
         when(secondRequest.getRequestURI()).thenReturn("/api/customers/lookup");
+        ActiveUserSessionRegistry singleSessionRegistry = new ActiveUserSessionRegistry();
+        singleSessionRegistry.registerSession("USR1", "device-a-session", "token-a", session);
+        singleSessionRegistry.registerSession("USR1", "device-b-session", "token-b", secondSession);
+        AuthInterceptor enforcingInterceptor = new AuthInterceptor(singleSessionRegistry);
 
-        assertTrue(interceptor.preHandle(request, response, new Object()));
-        assertTrue(interceptor.preHandle(secondRequest, response, new Object()));
-        verify(session, never()).invalidate();
+        assertFalse(enforcingInterceptor.preHandle(request, response, new Object()));
+        assertTrue(enforcingInterceptor.preHandle(secondRequest, response, new Object()));
+        verify(session, atLeastOnce()).invalidate();
         verify(secondSession, never()).invalidate();
     }
 
