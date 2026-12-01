@@ -1,4 +1,5 @@
 export const environment = {
   apiBaseUrl: '/api',
-  production: false
+  production: false,
+  requireHttpsForLogin: false
 };

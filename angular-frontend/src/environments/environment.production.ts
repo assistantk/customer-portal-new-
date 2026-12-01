@@ -1,4 +1,5 @@
 export const environment = {
   apiBaseUrl: '/FreightCodeApi/api',
-  production: true
+  production: true,
+  requireHttpsForLogin: true
 };

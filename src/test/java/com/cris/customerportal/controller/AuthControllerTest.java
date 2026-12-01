@@ -41,6 +41,19 @@ class AuthControllerTest {
     }
 
     @Test
+    void httpCredentialSubmissionIsAllowedWhenRequireHttpsIsFalse() {
+        controller = new AuthController(captchaService, null, false);
+        when(request.isSecure()).thenReturn(false);
+        com.cris.customerportal.dto.RmsValidateUserRequest loginRequest =
+                new com.cris.customerportal.dto.RmsValidateUserRequest("RAILUSER", "password", "TKD");
+        loginRequest.setCaptchaInput("ABCD");
+
+        ResponseEntity<?> response = controller.validateUser(loginRequest, request);
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.getStatusCode());
+    }
+
+    @Test
     void httpsRequiredRejectsCredentialSubmissionOverHttp() {
         controller = new AuthController(captchaService, null, true);
         com.cris.customerportal.dto.RmsValidateUserRequest loginRequest =

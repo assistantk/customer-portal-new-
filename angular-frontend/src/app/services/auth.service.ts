@@ -182,7 +182,7 @@ export class AuthService {
   }
 
   private secureLoginTransportFailure<T>(): Observable<T> | null {
-    if (!environment.production) {
+    if (!environment.requireHttpsForLogin) {
       return null;
     }
 

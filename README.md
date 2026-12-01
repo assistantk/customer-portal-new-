@@ -134,7 +134,13 @@ From the repository root in PowerShell:
 .\build-war.ps1
 ```
 
-The script performs `npm ci`, builds Angular with the production configuration, packages and checks the frontend WAR, runs the Maven backend package/tests, verifies the backend WAR contents, and copies both artifacts to:
+For an internal HTTP-only server without TLS (such as an isolated CRIS internal HTTP test host), build the frontend WAR with the `internal-http` Angular configuration (`requireHttpsForLogin: false`) and set `REQUIRE_HTTPS=false` in the backend WebLogic server environment (or activate `-Dspring.profiles.active=internal-http`). Keep the default `production` build (`requireHttpsForLogin: true`) and `REQUIRE_HTTPS=true` enabled for all internet-facing deployments. When placing WebLogic behind a TLS-terminating reverse proxy or load balancer, keep `REQUIRE_HTTPS=true` and set `TRUSTED_HTTPS_PROXY_ADDRESSES` to a comma-separated list of the proxy's immediate socket peer IP addresses (matching `request.getRemoteAddr()`) so `X-Forwarded-Proto: https` or `Forwarded: proto=https` headers are accepted only from trusted proxies:
+
+```powershell
+.\build-war.ps1 -AngularConfiguration internal-http
+```
+
+The script performs `npm ci`, builds Angular with the selected configuration (`production` by default), packages and checks the frontend WAR, runs the Maven backend package/tests, verifies the backend WAR contents, and copies both artifacts to:
 
 ```text
 dist/deployment/FreightCodeWeb.war
