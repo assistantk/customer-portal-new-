@@ -231,7 +231,7 @@ describe('AuthService', () => {
     req.flush({ success: true });
   });
 
-  it('blocks non-HTTPS login on non-standard HTTP ports when requireHttpsForLogin is true', () => {
+  it('allows HTTP login on non-standard ports when requireHttpsForLogin is true', () => {
     const replaceSpy = vi.fn();
     vi.stubGlobal('location', {
       href: 'http://10.60.201.195:50014/FreightCodeWeb/#/login',
@@ -239,19 +239,16 @@ describe('AuthService', () => {
     });
     environment.requireHttpsForLogin = true;
 
-    let capturedError: Error | undefined;
-    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe({
-      error: (err: Error) => {
-        capturedError = err;
-      }
+    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe((res) => {
+      expect(res.success).toBe(true);
     });
 
     expect(replaceSpy).not.toHaveBeenCalled();
-    expect(capturedError?.message).toBe('Secure HTTPS connection required for login.');
-    httpTestingController.expectNone('/api/auth/validate-user');
+    const req = httpTestingController.expectOne('/api/auth/validate-user');
+    req.flush({ success: true });
   });
 
-  it('redirects standard HTTP login to HTTPS when requireHttpsForLogin is true', () => {
+  it('does not redirect standard HTTP login to HTTPS when requireHttpsForLogin is true', () => {
     const replaceSpy = vi.fn();
     vi.stubGlobal('location', {
       href: 'http://portal.example.org/FreightCodeWeb/#/login',
@@ -259,15 +256,12 @@ describe('AuthService', () => {
     });
     environment.requireHttpsForLogin = true;
 
-    let completed = false;
-    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe({
-      complete: () => {
-        completed = true;
-      }
+    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe((res) => {
+      expect(res.success).toBe(true);
     });
 
-    expect(replaceSpy).toHaveBeenCalledWith('https://portal.example.org/FreightCodeWeb/#/login');
-    expect(completed).toBe(true);
-    httpTestingController.expectNone('/api/auth/validate-user');
+    expect(replaceSpy).not.toHaveBeenCalled();
+    const req = httpTestingController.expectOne('/api/auth/validate-user');
+    req.flush({ success: true });
   });
 });

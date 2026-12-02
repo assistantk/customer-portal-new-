@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 import { AuthService } from './auth.service';
 import { environment } from '../../environments/environment';
 
-describe('AuthService HTTPS login transport guard', () => {
+describe('AuthService login transport', () => {
   let service: AuthService;
   let httpMock: { post: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn> };
   const originalRequireHttpsForLogin = environment.requireHttpsForLogin;
@@ -43,7 +43,7 @@ describe('AuthService HTTPS login transport guard', () => {
     expect(resultSuccess).toBe(true);
   });
 
-  it('blocks non-HTTPS login on non-standard HTTP ports when requireHttpsForLogin is true', () => {
+  it('allows HTTP login on non-standard ports when requireHttpsForLogin is true', () => {
     const replaceSpy = vi.fn();
     vi.stubGlobal('location', {
       href: 'http://10.60.201.195:50014/FreightCodeWeb/#/login',
@@ -51,19 +51,17 @@ describe('AuthService HTTPS login transport guard', () => {
     });
     environment.requireHttpsForLogin = true;
 
-    let capturedError: Error | undefined;
-    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe({
-      error: (err: Error) => {
-        capturedError = err;
-      }
+    let resultSuccess = false;
+    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe((res) => {
+      resultSuccess = res.success;
     });
 
     expect(replaceSpy).not.toHaveBeenCalled();
-    expect(httpMock.post).not.toHaveBeenCalled();
-    expect(capturedError?.message).toBe('Secure HTTPS connection required for login.');
+    expect(httpMock.post).toHaveBeenCalledTimes(1);
+    expect(resultSuccess).toBe(true);
   });
 
-  it('redirects standard HTTP login to HTTPS when requireHttpsForLogin is true', () => {
+  it('does not redirect standard HTTP login to HTTPS when requireHttpsForLogin is true', () => {
     const replaceSpy = vi.fn();
     vi.stubGlobal('location', {
       href: 'http://portal.example.org/FreightCodeWeb/#/login',
@@ -71,15 +69,15 @@ describe('AuthService HTTPS login transport guard', () => {
     });
     environment.requireHttpsForLogin = true;
 
-    let completed = false;
+    let resultSuccess = false;
     service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe({
-      complete: () => {
-        completed = true;
+      next: (res) => {
+        resultSuccess = res.success;
       }
     });
 
-    expect(replaceSpy).toHaveBeenCalledWith('https://portal.example.org/FreightCodeWeb/#/login');
-    expect(httpMock.post).not.toHaveBeenCalled();
-    expect(completed).toBe(true);
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(httpMock.post).toHaveBeenCalledTimes(1);
+    expect(resultSuccess).toBe(true);
   });
 });

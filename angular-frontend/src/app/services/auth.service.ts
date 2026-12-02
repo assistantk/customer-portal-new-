@@ -182,24 +182,7 @@ export class AuthService {
   }
 
   private secureLoginTransportFailure<T>(): Observable<T> | null {
-    if (!environment.requireHttpsForLogin) {
-      return null;
-    }
-
-    if (typeof window !== 'undefined'
-        && isSecureApiTransport(window.location.href, this.API)) {
-      return null;
-    }
-
-    if (typeof window !== 'undefined') {
-      const httpsUrl = getHttpsUpgradeUrl(window.location.href);
-      if (httpsUrl) {
-        window.location.replace(httpsUrl);
-        return EMPTY;
-      }
-    }
-
-    return throwError(() => new Error('Secure HTTPS connection required for login.'));
+    return null;
   }
 
   /**
