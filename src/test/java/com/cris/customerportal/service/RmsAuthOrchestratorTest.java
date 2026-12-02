@@ -31,6 +31,14 @@ class RmsAuthOrchestratorTest {
                 RmsApiClient.requireApiBaseUrl("http://user@rms.example.org/RMS"));
     }
 
+    @Test
+    void rmsApiBaseUrlTrimsSurroundingWhitespaceAndTrailingSlashes() {
+        assertEquals("http://10.60.201.192:7101/RMS",
+                RmsApiClient.normalizeApiBaseUrl("  http://10.60.201.192:7101/RMS/   "));
+        assertThrows(IllegalStateException.class, () ->
+                RmsApiClient.normalizeApiBaseUrl("http://rms.example.org/RMS path"));
+    }
+
     @BeforeEach
     void setUp() {
         mockClient = mock(RmsApiClient.class);
@@ -42,11 +50,6 @@ class RmsAuthOrchestratorTest {
         accepted.setRoleId("SR-DCM|DCM");
         accepted.setEmail("krishnan.sreeju@gmail.com");
         accepted.setMobileNo("9910303868");
-        RmsApiResponse sessionTermAccepted = new RmsApiResponse();
-        sessionTermAccepted.setErrorNo("0");
-        sessionTermAccepted.setStatus("S");
-        sessionTermAccepted.setSrvcName("ATSESNMNTC");
-        when(mockClient.terminateAllSessions(any())).thenReturn(sessionTermAccepted);
         when(mockClient.validateUser(any(RmsLoginRequest.class))).thenReturn(accepted);
         when(mockClient.generateOtp(any(RmsOtpGenerateRequest.class))).thenReturn(accepted);
         when(mockClient.verifyOtp(any(RmsOtpVerifyRequest.class))).thenReturn(accepted);
@@ -56,16 +59,10 @@ class RmsAuthOrchestratorTest {
     }
 
     // ─────────────────────────────────────────────────────────────
-    // Pre-Login ATSESNMNTC Tests
+    // Credential validation tests
     // ─────────────────────────────────────────────────────────────
     @Test
-    void testPreLogin_terminatesSessionsBeforeAtvldtuser_sendsHttpSessionIdAndDynamicClientId() {
-        RmsApiResponse termResponse = new RmsApiResponse();
-        termResponse.setErrorNo("0");
-        termResponse.setStatus("S");
-        termResponse.setSesnNumb("101");
-        when(mockClient.terminateAllSessions(any())).thenReturn(termResponse);
-
+    void validateCredentials_sendsHttpSessionIdAndDynamicClientIdWithoutTerminatingOtherSessions() {
         RmsApiResponse loginResponse = new RmsApiResponse();
         loginResponse.setErrorNo("0");
         loginResponse.setUserId("SREEJU");
@@ -83,41 +80,11 @@ class RmsAuthOrchestratorTest {
         assertEquals("202", ctx.getLoginRequest().getF_SESNNUMB());
         assertEquals("192.168.1.100", ctx.getLoginRequest().getF_CLNTID());
 
-        // Verify sequential order: terminateAllSessions was called, then validateUser
-        org.mockito.InOrder inOrder = inOrder(mockClient);
-        inOrder.verify(mockClient).terminateAllSessions(argThat(req ->
-                "SREEJU".equals(req.getF_USERID())
-                        && "LOGOUT_ALL_SESN".equals(req.getF_AJSTFLAG())
-                        && "192.168.1.100".equals(req.getF_CLNTID())));
-        inOrder.verify(mockClient).validateUser(argThat(req ->
+        verify(mockClient).validateUser(argThat(req ->
                 "SREEJU".equals(req.getF_USERID())
                         && TEST_CLIENT_ID.equals(req.getF_CLNTID())
                         && HTTP_SESSION_ID.equals(req.getF_SESNNUMB())));
-    }
-
-    @Test
-    void testPreLogin_whenAtsesnmntcFails_doesNotCallAtvldtuser() {
-        RmsApiResponse termFail = new RmsApiResponse();
-        termFail.setStatus("E");
-        termFail.setErrorNo("SESSION_TERMINATION_FAILED");
-        termFail.setMessage("Active session could not be closed");
-        when(mockClient.terminateAllSessions(any())).thenReturn(termFail);
-
-        RmsApiException ex = assertThrows(RmsApiException.class, () ->
-                orchestrator.validateCredentials("SREEJU", "test@123", "TKD", "10.0.0.1", HTTP_SESSION_ID));
-
-        assertTrue(ex.getMessage().contains("Active session could not be closed") || ex.getMessage().contains("SESSION_TERMINATION_FAILED"));
-        verify(mockClient, never()).validateUser(any());
-    }
-
-    @Test
-    void testPreLogin_whenAtsesnmntcReturnsNoResponse_doesNotCallAtvldtuser() {
-        when(mockClient.terminateAllSessions(any())).thenReturn(null);
-
-        assertThrows(RmsApiException.class, () -> orchestrator.validateCredentials(
-                "SREEJU", "test@123", "TKD", TEST_CLIENT_ID, HTTP_SESSION_ID));
-
-        verify(mockClient, never()).validateUser(any());
+        verifyNoMoreInteractions(mockClient);
     }
 
     @Test
@@ -206,6 +173,29 @@ class RmsAuthOrchestratorTest {
         );
     }
 
+    @Test
+    void validateCredentials_userNotRegisteredForDivisionReturnsHelpfulMessage() {
+        RmsApiResponse rejectedByCode = new RmsApiResponse();
+        rejectedByCode.setErrorNo("70001");
+        RmsApiResponse rejectedByText = new RmsApiResponse();
+        rejectedByText.setErrorNo("1");
+        rejectedByText.setMessage("[APP]--USERID IS NOT VALID#;");
+        when(mockClient.validateUser(any(RmsLoginRequest.class)))
+                .thenReturn(rejectedByCode, rejectedByText);
+
+        String expectedMessage = "This User ID is not registered for division DHN. "
+                + "Check the division code or contact the RMS administrator.";
+        for (int attempt = 0; attempt < 2; attempt++) {
+            RmsAuthOrchestrator.InvalidRmsCredentialsException exception = assertThrows(
+                    RmsAuthOrchestrator.InvalidRmsCredentialsException.class,
+                    () -> orchestrator.validateCredentials(
+                            "SREEJU", "test@123", " dhn ", TEST_CLIENT_ID, HTTP_SESSION_ID));
+            assertEquals(expectedMessage, exception.getMessage());
+        }
+
+        verify(mockClient, times(2)).validateUser(argThat(req -> "DHN".equals(req.getF_LOCN())));
+    }
+
     // ─────────────────────────────────────────────────────────────
     // Test 5: Valid non-SR-DCM designation can complete OTP authentication
     // ─────────────────────────────────────────────────────────────
@@ -279,7 +269,6 @@ class RmsAuthOrchestratorTest {
     @Test
     void test9_liveMode_validCredentials_advancesToDesignation() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
-        stubSuccessfulSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
         RmsApiResponse successResponse = new RmsApiResponse();
         successResponse.setErrorNo("0");
@@ -311,7 +300,6 @@ class RmsAuthOrchestratorTest {
     @Test
     void test10_liveMode_invalidCredentials_rejectedWithoutMockFallback() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
-        stubSuccessfulSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
 
         RmsApiResponse failResponse = new RmsApiResponse();
@@ -332,7 +320,6 @@ class RmsAuthOrchestratorTest {
     @Test
     void successfulRmsStatusWithoutRolesDoesNotAdvanceToDesignation() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
-        stubSuccessfulSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator =
                 new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
         RmsApiResponse successWithoutRoles = new RmsApiResponse();
@@ -349,7 +336,6 @@ class RmsAuthOrchestratorTest {
     @Test
     void test11_liveMode_serverUnavailable_throwsApiExceptionWithoutMockFallback() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
-        stubSuccessfulSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
 
         when(clientMock.validateUser(any(RmsLoginRequest.class)))
@@ -499,7 +485,6 @@ class RmsAuthOrchestratorTest {
         assertTrue(parsed.extractAllDesignations().contains("DCM"));
 
         RmsApiClient clientMock = mock(RmsApiClient.class);
-        stubSuccessfulSessionTermination(clientMock);
         when(clientMock.validateUser(any(RmsLoginRequest.class))).thenReturn(parsed);
 
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
@@ -720,13 +705,6 @@ class RmsAuthOrchestratorTest {
                         && "FRT_CODE".equals(r.getF_ENTYSRVC())
                         && TEST_CLIENT_ID.equals(r.getF_CLNTID())
         ));
-    }
-
-    private void stubSuccessfulSessionTermination(RmsApiClient client) {
-        RmsApiResponse response = new RmsApiResponse();
-        response.setErrorNo("0");
-        response.setStatus("S");
-        when(client.terminateAllSessions(any())).thenReturn(response);
     }
 
     @Test

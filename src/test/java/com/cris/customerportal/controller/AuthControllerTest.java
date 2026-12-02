@@ -1,7 +1,6 @@
 package com.cris.customerportal.controller;
 
 import com.cris.customerportal.service.CaptchaService;
-import com.cris.customerportal.service.ActiveUserSessionRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -56,7 +55,7 @@ class AuthControllerTest {
     @Test
     void trustedTlsProxyCanIdentifyHttpsUsingXForwardedProto() {
         controller = new AuthController(
-                captchaService, null, true, new ActiveUserSessionRegistry(), "10.0.0.5");
+                captchaService, null, true, "10.0.0.5");
         when(request.getRemoteAddr()).thenReturn("10.0.0.5");
         when(request.getHeader("X-Forwarded-Proto")).thenReturn("https");
         com.cris.customerportal.dto.RmsValidateUserRequest loginRequest =
@@ -71,7 +70,7 @@ class AuthControllerTest {
     @Test
     void trustedTlsProxyCanIdentifyHttpsUsingForwardedProtocol() {
         controller = new AuthController(
-                captchaService, null, true, new ActiveUserSessionRegistry(), "10.0.0.5");
+                captchaService, null, true, "10.0.0.5");
         when(request.getRemoteAddr()).thenReturn("10.0.0.5");
         when(request.getHeader("Forwarded")).thenReturn("for=192.0.2.10;proto=https");
         com.cris.customerportal.dto.RmsValidateUserRequest loginRequest =

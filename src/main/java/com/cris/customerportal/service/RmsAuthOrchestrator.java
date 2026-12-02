@@ -4,7 +4,6 @@ import com.cris.customerportal.dto.RmsApiResponse;
 import com.cris.customerportal.dto.RmsLoginRequest;
 import com.cris.customerportal.dto.RmsOtpGenerateRequest;
 import com.cris.customerportal.dto.RmsOtpVerifyRequest;
-import com.cris.customerportal.dto.RmsSessionMaintenanceRequest;
 import com.cris.customerportal.dto.AuthUserDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,12 +71,12 @@ public class RmsAuthOrchestrator {
     // ─────────────────────────────────────────────────
 
     /**
-     * Validates the user's credentials via ATVLDTUSER after pre-login session termination via ATSESNMNTC.
+     * Validates the user's credentials via ATVLDTUSER.
      *
      * @param userId       User-entered User ID
      * @param password     Plain-text password
      * @param divisionCode Location / division code (F_LOCN), e.g. "TKD", "NGP"
-     * @param clientId     Dynamic client ID shared by ATSESNMNTC and ATVLDTUSER
+     * @param clientId     Dynamic client ID sent to ATVLDTUSER
      * @param sessionId    Current servlet HTTP session ID
      * @return populated {@link RmsAuthSessionContext} with {@code step=CREDENTIALS_VALIDATED}
      * @throws RmsApiException                on HTTP or network failure (live mode, no fallback)
@@ -96,34 +95,6 @@ public class RmsAuthOrchestrator {
                 ? clientId.trim()
                 : (configuredClientId != null ? configuredClientId : "1.1.1.1");
 
-        // ─────────────────────────────────────────────────────────────
-        // Pre-Login Step A: Terminate all prior active sessions via ATSESNMNTC
-        // ─────────────────────────────────────────────────────────────
-        LOGGER.info("Pre-login: Terminating prior active sessions for user via ATSESNMNTC");
-        RmsSessionMaintenanceRequest termReq = new RmsSessionMaintenanceRequest(normalizedUserId, effectiveClientId);
-        RmsApiResponse termResponse = rmsApiClient.terminateAllSessions(termReq);
-
-        if (termResponse == null) {
-            throw new RmsApiException("RMS session termination service returned no response.");
-        }
-
-        if (!termResponse.isSessionTerminationSuccessful()) {
-            LOGGER.warn("Pre-login ATSESNMNTC session termination rejected for user: status={} errorNo={}",
-                    termResponse.getStatus(), termResponse.getErrorNo());
-            String termError = termResponse.getMessage();
-            if (termError == null || termError.trim().isEmpty()) {
-                termError = termResponse.getErrorNo();
-            }
-            if (termError == null || termError.trim().isEmpty()) {
-                termError = "Failed to terminate prior active sessions. Please try again.";
-            }
-            throw new RmsApiException(termError.trim());
-        }
-        LOGGER.info("Pre-login ATSESNMNTC session termination successful for user");
-
-        // ─────────────────────────────────────────────────────────────
-        // Step B: Call ATVLDTUSER only after successful logout-all-sessions
-        // ─────────────────────────────────────────────────────────────
         String applyDate = LocalDate.now().format(APPLY_DATE_FMT);
 
         RmsLoginRequest req = new RmsLoginRequest();
@@ -140,6 +111,14 @@ public class RmsAuthOrchestrator {
         if (!response.isCredentialValidationSuccessful(req.getF_USERID())) {
             LOGGER.warn("ATVLDTUSER authentication rejected: status={}", response.getStatus());
             String rmsError = response.getErrorNo();
+            String rmsMessage = response.getMessage();
+            if (isUserIdNotValidError(rmsError) || isUserIdNotValidError(rmsMessage)) {
+                LOGGER.warn("ATVLDTUSER rejected user ID for division {}: errorNo={} message={}",
+                        req.getF_LOCN(), rmsError, rmsMessage);
+                throw new InvalidRmsCredentialsException(
+                        "This User ID is not registered for division " + req.getF_LOCN()
+                                + ". Check the division code or contact the RMS administrator.");
+            }
             throw new InvalidRmsCredentialsException(
                     rmsError != null && !rmsError.trim().isEmpty()
                             ? rmsError.trim()
@@ -173,6 +152,14 @@ public class RmsAuthOrchestrator {
 
         LOGGER.info("ATVLDTUSER accepted; designation count={}", rawDesignations.size());
         return ctx;
+    }
+
+    private boolean isUserIdNotValidError(String rmsError) {
+        if (rmsError == null) {
+            return false;
+        }
+        String normalizedError = rmsError.toUpperCase(Locale.ROOT);
+        return normalizedError.contains("USERID IS NOT VALID") || normalizedError.contains("70001");
     }
 
     // ─────────────────────────────────────────────────

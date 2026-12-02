@@ -2,8 +2,6 @@ package com.cris.customerportal.config;
 
 import com.cris.customerportal.controller.AuthController;
 import com.cris.customerportal.dto.AuthUserDto;
-import com.cris.customerportal.service.ActiveUserSessionRegistry;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -13,13 +11,6 @@ import javax.servlet.http.HttpSession;
 
 @Component
 public class AuthInterceptor implements HandlerInterceptor {
-
-    private final ActiveUserSessionRegistry sessionRegistry;
-
-    @Autowired
-    public AuthInterceptor(ActiveUserSessionRegistry sessionRegistry) {
-        this.sessionRegistry = sessionRegistry;
-    }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
@@ -33,19 +24,6 @@ public class AuthInterceptor implements HandlerInterceptor {
                 : null;
         if (user == null) {
             writeUnauthorized(response, "SESSION_EXPIRED", "Authentication required. Please log in.");
-            return false;
-        }
-
-        if (!sessionRegistry.isSessionActive(user.getUserId(), session)) {
-            try {
-                session.removeAttribute(AuthController.AUTH_SESSION_KEY);
-                session.removeAttribute(AuthController.RMS_LOGOUT_CONTEXT_KEY);
-                session.invalidate();
-            } catch (IllegalStateException ignored) {
-                // A concurrent login may already have invalidated this session.
-            }
-            writeUnauthorized(response, "SESSION_SUPERSEDED",
-                    "Your session has been terminated because this account was logged in from another device.");
             return false;
         }
 
