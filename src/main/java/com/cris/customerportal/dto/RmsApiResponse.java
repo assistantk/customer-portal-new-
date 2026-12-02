@@ -325,47 +325,6 @@ public class RmsApiResponse {
                 || normalized.contains("expired") || normalized.contains("unauthorized");
     }
 
-    /**
-     * Determines whether ATSESNMNTC session termination was successful.
-     * Evaluates F_ERRORNO, F_STATUS, F_VALDFLAG, F_RMRK, and F_MSG for failure indicators.
-     */
-    public boolean isSessionTerminationSuccessful() {
-        if (hasFailureIndicator(getStatus()) || hasFailureIndicator(getMessage()) || hasFailureIndicator(getRmrk())) {
-            return false;
-        }
-        String err = getErrorNo();
-        if (err != null && !err.trim().isEmpty()) {
-            String trimmedErr = err.trim();
-            if (!"0".equals(trimmedErr) && !"00".equals(trimmedErr) && !"SUCCESS".equalsIgnoreCase(trimmedErr)) {
-                return false;
-            }
-        }
-        String st = getStatus();
-        if (st != null && !st.trim().isEmpty()) {
-            String s = st.trim().toUpperCase(Locale.ROOT);
-            if ("E".equals(s) || "ERROR".equals(s) || "F".equals(s) || "FAIL".equals(s) || "FAILED".equals(s)) {
-                return false;
-            }
-            if ("S".equals(s) || "SUCCESS".equals(s)) {
-                return true;
-            }
-        }
-        String vf = getValdFlag();
-        if (vf != null && !vf.trim().isEmpty()) {
-            String v = vf.trim().toUpperCase(Locale.ROOT);
-            if ("N".equals(v) || "F".equals(v) || "E".equals(v)) {
-                return false;
-            }
-            if ("S".equals(v) || "Y".equals(v) || "R".equals(v) || "V".equals(v)) {
-                return true;
-            }
-        }
-        if (err == null || err.trim().isEmpty() || "0".equals(err.trim()) || "00".equals(err.trim()) || "SUCCESS".equalsIgnoreCase(err.trim())) {
-            return true;
-        }
-        return false;
-    }
-
     private void extractFromNode(JsonNode node, List<String> target) {
         if (node == null || node.isNull()) {
             return;

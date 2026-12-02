@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('production', 'internal-http')]
+    [string]$AngularConfiguration = 'production'
+)
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
@@ -39,9 +42,9 @@ try {
         Where-Object { $_.Name -notin @('node_modules', 'dist', '.angular') } |
         Copy-Item -Destination $scratchFrontend -Recurse -Force
 
-    Write-Host '[1/4] Installing frontend dependencies and building Angular production bundle...'
+    Write-Host "[1/4] Installing frontend dependencies and building Angular ($AngularConfiguration) bundle..."
     Invoke-CheckedCommand -Command 'npm' -Arguments @('ci', '--no-audit', '--no-fund') -WorkingDirectory $scratchFrontend
-    Invoke-CheckedCommand -Command 'npm' -Arguments @('run', 'build', '--', '--configuration', 'production') -WorkingDirectory $scratchFrontend
+    Invoke-CheckedCommand -Command 'npm' -Arguments @('run', 'build', '--', '--configuration', $AngularConfiguration) -WorkingDirectory $scratchFrontend
 
     $frontendDist = Join-Path $scratchFrontend 'dist'
     $indexFiles = @(Get-ChildItem -LiteralPath $frontendDist -Filter 'index.html' -File -Recurse -ErrorAction Stop)

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import '@angular/compiler';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { HttpClient, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { AuthService, AuthUserData } from './auth.service';
+import { environment } from '../../environments/environment';
 
 try {
   TestBed.initTestEnvironment(BrowserDynamicTestingModule, platformBrowserDynamicTesting());
@@ -27,6 +28,8 @@ describe('AuthService', () => {
   afterEach(() => {
     httpTestingController.verify();
     sessionStorage.clear();
+    environment.requireHttpsForLogin = false;
+    vi.unstubAllGlobals();
   });
 
   it('restores the cached user immediately after a page refresh', () => {
@@ -209,5 +212,56 @@ describe('AuthService', () => {
       success: true,
       data: { userId: 'SREEJU', userName: 'SREEJU KRISHNAN', userRole: 'DCM', designation: 'DCM' }
     });
+  });
+
+  it('allows HTTP login without auto-redirect when requireHttpsForLogin is false', () => {
+    const replaceSpy = vi.fn();
+    vi.stubGlobal('location', {
+      href: 'http://10.60.201.195:50014/FreightCodeWeb/#/login',
+      replace: replaceSpy
+    });
+    environment.requireHttpsForLogin = false;
+
+    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe((res) => {
+      expect(res.success).toBe(true);
+    });
+
+    expect(replaceSpy).not.toHaveBeenCalled();
+    const req = httpTestingController.expectOne('/api/auth/validate-user');
+    req.flush({ success: true });
+  });
+
+  it('allows HTTP login on non-standard ports when requireHttpsForLogin is true', () => {
+    const replaceSpy = vi.fn();
+    vi.stubGlobal('location', {
+      href: 'http://10.60.201.195:50014/FreightCodeWeb/#/login',
+      replace: replaceSpy
+    });
+    environment.requireHttpsForLogin = true;
+
+    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe((res) => {
+      expect(res.success).toBe(true);
+    });
+
+    expect(replaceSpy).not.toHaveBeenCalled();
+    const req = httpTestingController.expectOne('/api/auth/validate-user');
+    req.flush({ success: true });
+  });
+
+  it('does not redirect standard HTTP login to HTTPS when requireHttpsForLogin is true', () => {
+    const replaceSpy = vi.fn();
+    vi.stubGlobal('location', {
+      href: 'http://portal.example.org/FreightCodeWeb/#/login',
+      replace: replaceSpy
+    });
+    environment.requireHttpsForLogin = true;
+
+    service.validateUser('SREEJU', 'test@123', 'TKD', 'AbCd23').subscribe((res) => {
+      expect(res.success).toBe(true);
+    });
+
+    expect(replaceSpy).not.toHaveBeenCalled();
+    const req = httpTestingController.expectOne('/api/auth/validate-user');
+    req.flush({ success: true });
   });
 });

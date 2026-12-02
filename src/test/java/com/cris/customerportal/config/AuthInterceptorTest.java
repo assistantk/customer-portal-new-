@@ -2,7 +2,6 @@ package com.cris.customerportal.config;
 
 import com.cris.customerportal.controller.AuthController;
 import com.cris.customerportal.dto.AuthUserDto;
-import com.cris.customerportal.service.ActiveUserSessionRegistry;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
@@ -22,13 +21,10 @@ class AuthInterceptorTest {
     private HttpServletResponse response;
     private HttpSession session;
     private StringWriter responseWriter;
-    private ActiveUserSessionRegistry registry;
 
     @BeforeEach
     void setUp() throws Exception {
-        registry = mock(ActiveUserSessionRegistry.class);
-        when(registry.isSessionActive(anyString(), any(HttpSession.class))).thenReturn(true);
-        interceptor = new AuthInterceptor(registry);
+        interceptor = new AuthInterceptor();
         request = mock(HttpServletRequest.class);
         response = mock(HttpServletResponse.class);
         session = mock(HttpSession.class);
@@ -82,15 +78,11 @@ class AuthInterceptorTest {
     }
 
     @Test
-    void secondLoginRevokesThePreviousSessionOnProtectedApis() throws Exception {
+    void sameUserCanKeepTwoAuthenticatedServletSessions() throws Exception {
         AuthUserDto user = new AuthUserDto("USR1", "Senior DCM", "SR-DCM", "Y");
         user.setDesignation("SR-DCM");
         HttpSession secondSession = mock(HttpSession.class);
         HttpServletRequest secondRequest = mock(HttpServletRequest.class);
-        when(session.getId()).thenReturn("device-a-session");
-        when(session.getAttribute(ActiveUserSessionRegistry.SESSION_TOKEN_ATTRIBUTE)).thenReturn("token-a");
-        when(secondSession.getId()).thenReturn("device-b-session");
-        when(secondSession.getAttribute(ActiveUserSessionRegistry.SESSION_TOKEN_ATTRIBUTE)).thenReturn("token-b");
         when(request.getSession(false)).thenReturn(session);
         when(session.getAttribute(AuthController.AUTH_SESSION_KEY)).thenReturn(user);
         when(request.getRequestURI()).thenReturn("/api/customers/lookup");
@@ -98,14 +90,10 @@ class AuthInterceptorTest {
         when(secondRequest.getSession(false)).thenReturn(secondSession);
         when(secondSession.getAttribute(AuthController.AUTH_SESSION_KEY)).thenReturn(user);
         when(secondRequest.getRequestURI()).thenReturn("/api/customers/lookup");
-        ActiveUserSessionRegistry singleSessionRegistry = new ActiveUserSessionRegistry();
-        singleSessionRegistry.registerSession("USR1", "device-a-session", "token-a", session);
-        singleSessionRegistry.registerSession("USR1", "device-b-session", "token-b", secondSession);
-        AuthInterceptor enforcingInterceptor = new AuthInterceptor(singleSessionRegistry);
 
-        assertFalse(enforcingInterceptor.preHandle(request, response, new Object()));
-        assertTrue(enforcingInterceptor.preHandle(secondRequest, response, new Object()));
-        verify(session, atLeastOnce()).invalidate();
+        assertTrue(interceptor.preHandle(request, response, new Object()));
+        assertTrue(interceptor.preHandle(secondRequest, response, new Object()));
+        verify(session, never()).invalidate();
         verify(secondSession, never()).invalidate();
     }
 
@@ -181,23 +169,4 @@ class AuthInterceptorTest {
         assertTrue(responseWriter.toString().contains("Authentication required"));
     }
 
-    @Test
-    void supersededSession_isRejectedWith401SessionSuperseded() throws Exception {
-        com.cris.customerportal.service.ActiveUserSessionRegistry mockRegistry =
-                mock(com.cris.customerportal.service.ActiveUserSessionRegistry.class);
-        AuthInterceptor interceptorWithRegistry = new AuthInterceptor(mockRegistry);
-
-        AuthUserDto user = new AuthUserDto("USR1", "Standard User", "USER", "Y");
-        user.setDesignation("SR-DCM");
-        when(request.getSession(false)).thenReturn(session);
-        when(session.getAttribute(AuthController.AUTH_SESSION_KEY)).thenReturn(user);
-        when(request.getRequestURI()).thenReturn("/api/customers/lookup");
-        when(mockRegistry.isSessionActive(eq("USR1"), eq(session))).thenReturn(false);
-
-        assertFalse(interceptorWithRegistry.preHandle(request, response, new Object()));
-        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-        verify(session).invalidate();
-        assertTrue(responseWriter.toString().contains("SESSION_SUPERSEDED"));
-        assertTrue(responseWriter.toString().contains("another device"));
-    }
 }
