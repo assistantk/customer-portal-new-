@@ -83,7 +83,7 @@ class RmsAuthOrchestratorTest {
     // Credential validation tests
     // ─────────────────────────────────────────────────────────────
     @Test
-    void validateCredentials_sendsHttpSessionIdAndDynamicClientIdWithoutTerminatingOtherSessions() {
+    void validateCredentials_terminatesPriorSessionsAndSendsHttpSessionIdAndDynamicClientId() {
         RmsApiResponse loginResponse = new RmsApiResponse();
         loginResponse.setErrorNo("0");
         loginResponse.setUserId("SREEJU");
@@ -101,6 +101,9 @@ class RmsAuthOrchestratorTest {
         assertEquals("202", ctx.getLoginRequest().getF_SESNNUMB());
         assertEquals("192.168.1.100", ctx.getLoginRequest().getF_CLNTID());
 
+        verify(mockClient).terminateAllSessions(argThat(req ->
+                "SREEJU".equals(req.getF_USERID())
+                        && TEST_CLIENT_ID.equals(req.getF_CLNTID())));
         verify(mockClient).validateUser(argThat(req ->
                 "SREEJU".equals(req.getF_USERID())
                         && TEST_CLIENT_ID.equals(req.getF_CLNTID())
