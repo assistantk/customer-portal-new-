@@ -11,6 +11,11 @@
             <package-name>ch.qos.logback.*</package-name>
             <package-name>ch.qos.logback</package-name>
         </prefer-application-packages>
+        <prefer-application-resources>
+            <resource-name>org/slf4j/impl/StaticLoggerBinder.class</resource-name>
+            <resource-name>logback.xml</resource-name>
+            <resource-name>logback-spring.xml</resource-name>
+        </prefer-application-resources>
     </container-descriptor>
     <session-descriptor>
         <timeout-secs>1800</timeout-secs>

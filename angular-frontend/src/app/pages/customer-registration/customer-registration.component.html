@@ -1052,11 +1052,6 @@
                         {{ deleteSubmitting ? 'Sending Request...' : 'Send Disable Request' }}
                     </button>
                 </section>
-
-                <p class="delete-mode-note">
-                    This request emails the SQL to the DBA for review and execution. The application does not physically delete
-                    records; records are soft-disabled using effective dates (MADDATEEFCTTO = TRUNC(SYSDATE)).
-                </p>
             </section>
         </ng-template>
     </form>
