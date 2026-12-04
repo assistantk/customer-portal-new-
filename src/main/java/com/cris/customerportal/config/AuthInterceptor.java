@@ -2,6 +2,8 @@ package com.cris.customerportal.config;
 
 import com.cris.customerportal.controller.AuthController;
 import com.cris.customerportal.dto.AuthUserDto;
+import com.cris.customerportal.service.ActiveSessionRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -12,6 +14,17 @@ import javax.servlet.http.HttpSession;
 @Component
 public class AuthInterceptor implements HandlerInterceptor {
 
+    private final ActiveSessionRegistry activeSessions;
+
+    public AuthInterceptor() {
+        this(new ActiveSessionRegistry());
+    }
+
+    @Autowired
+    public AuthInterceptor(ActiveSessionRegistry activeSessions) {
+        this.activeSessions = activeSessions;
+    }
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
@@ -19,6 +32,12 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         HttpSession session = request.getSession(false);
+        if (session != null && activeSessions.isSuperseded(session)) {
+            session.invalidate();
+            writeUnauthorized(response, "SESSION_SUPERSEDED",
+                    "Your session has been terminated because this account was logged in from another device.");
+            return false;
+        }
         AuthUserDto user = session != null
                 ? (AuthUserDto) session.getAttribute(AuthController.AUTH_SESSION_KEY)
                 : null;

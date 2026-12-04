@@ -4,6 +4,7 @@ import { Subscription } from 'rxjs';
 import { AuthService } from './auth.service';
 
 const SESSION_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+const SESSION_CHECK_INTERVAL_MS = 10 * 1000;
 const SESSION_CHANNEL_NAME = 'customer-portal-session';
 const SESSION_STORAGE_EVENT_KEY = 'customer-portal.session-event';
 
@@ -17,6 +18,7 @@ export class SessionLifecycleService implements OnDestroy {
   private channel?: BroadcastChannel;
   private idleTimer?: ReturnType<typeof setTimeout>;
   private hiddenTimer?: ReturnType<typeof setTimeout>;
+  private sessionCheckTimer?: ReturnType<typeof setInterval>;
   private lastActivity = 0;
   private lastBroadcastActivity = 0;
   private hiddenAt: number | null = null;
@@ -70,6 +72,7 @@ export class SessionLifecycleService implements OnDestroy {
     this.hiddenAt = document.visibilityState === 'hidden' ? Date.now() : null;
     this.openCrossTabChannel();
     this.addSessionListeners();
+    this.startSessionCheck();
     this.scheduleIdleLogout();
     if (this.hiddenAt !== null) {
       this.scheduleHiddenLogout();
@@ -110,7 +113,24 @@ export class SessionLifecycleService implements OnDestroy {
     window.removeEventListener('storage', this.storageListener);
   }
 
+  // Asks the server regularly whether this session is still valid, so that an idle screen
+  // is logged out soon after the same user logs in on another device.
+  private startSessionCheck(): void {
+    this.stopSessionCheck();
+    this.sessionCheckTimer = setInterval(() => {
+      this.authService.checkSession().subscribe();
+    }, SESSION_CHECK_INTERVAL_MS);
+  }
+
+  private stopSessionCheck(): void {
+    if (this.sessionCheckTimer !== undefined) {
+      clearInterval(this.sessionCheckTimer);
+      this.sessionCheckTimer = undefined;
+    }
+  }
+
   private cleanupSessionTracking(): void {
+    this.stopSessionCheck();
     if (this.idleTimer !== undefined) {
       clearTimeout(this.idleTimer);
       this.idleTimer = undefined;

@@ -12,6 +12,7 @@ describe('SessionLifecycleService', () => {
   let authService: {
     currentUser$: Observable<{ userId: string } | null>;
     logout: ReturnType<typeof vi.fn>;
+    checkSession: ReturnType<typeof vi.fn>;
     handleAuthExpired: ReturnType<typeof vi.fn>;
   };
   let navigate: ReturnType<typeof vi.fn>;
@@ -24,6 +25,7 @@ describe('SessionLifecycleService', () => {
     authService = {
       currentUser$: userSubject.asObservable(),
       logout: vi.fn(() => of({ success: true })),
+      checkSession: vi.fn(() => of({ success: true, authenticated: true })),
       handleAuthExpired: vi.fn(() => userSubject.next(null))
     };
     navigate = vi.fn();
@@ -52,6 +54,12 @@ describe('SessionLifecycleService', () => {
 
     vi.advanceTimersByTime(FOUR_HOURS_MS);
     expect(authService.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the server session every ten seconds', () => {
+    service.start();
+    vi.advanceTimersByTime(20 * 1000);
+    expect(authService.checkSession).toHaveBeenCalledTimes(2);
   });
 
   it('resets the inactivity deadline when meaningful activity occurs', () => {
