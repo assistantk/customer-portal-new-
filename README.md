@@ -165,17 +165,18 @@ Copy `.env.example` and fill in approved values. **Never commit real credentials
 | `REQUIRE_HTTPS` | `true` (default). Set `false` only for local HTTP dev or an isolated internal HTTP test host |
 | `TRUSTED_HTTPS_PROXY_ADDRESSES` | Comma-separated proxy IPs allowed to send `X-Forwarded-Proto: https` |
 
-### 6.2 Local/Test vs Deployed Server toggles
+### 6.2 Dev (test) server vs Online (production) server
 
-Before running locally or building a **test** WAR, make these changes. For the **deployed (online) server**, do exactly the opposite.
+The **only** change needed between a dev/test WAR and an online WAR is the **RMF user value** in `application.properties`. The online login API and the dev login API are different, so this value points to a different API in each environment.
 
-| File | Local / Test | Deployed Server |
-|---|---|---|
-| `application.properties` (datasource) | **Comment** the `spring.datasource` JNDI line (it points to the RMF test DB) and **uncomment** the 4 DB credential lines below it | Uncomment the JNDI line, comment the 4 credential lines |
-| `pom.xml` | **Comment** the `skip true` and `diff` lines | Uncomment them |
-| `application.properties` (SMTP) | **Uncomment** the 4 SMTP host/port lines (values come from the env file) and **comment** the other 4 SMTP lines below them | Opposite |
+Open `application.properties`, find the RMF user setting, and change it manually as described in the comments written in that file:
 
-> Always rebuild the WAR after changing these files.
+| Target | RMF user value in `application.properties` |
+|---|---|
+| Dev / Test server | Use the **dev** RMF user value (dev login API) |
+| Online / Production server | Use the **online** RMF user value (online login API) |
+
+> No other property or `pom.xml` change is required to switch between dev and online. Always rebuild the WAR after changing the value.
 
 ## 7. Run Locally
 
@@ -229,9 +230,9 @@ dist/deployment/FreightCodeApi.war    # backend  (also at target/FreightCodeApi.
 
 It exits non-zero if any build or validation step fails.
 
-### 8.2 WAR for the ONLINE (deployed) server
+### 8.2 WAR for the ONLINE (production) server
 
-1. Make sure the **Deployed Server** column of [section 6.2](#62-localtest-vs-deployed-server-toggles) is applied.
+1. In `application.properties`, set the **online** RMF user value (see [section 6.2](#62-dev-test-server-vs-online-production-server)).
 2. Build with the default production configuration (HTTPS enforced):
 
 ```powershell
@@ -240,16 +241,20 @@ It exits non-zero if any build or validation step fails.
 
 3. Keep `REQUIRE_HTTPS=true` on the server. Behind a TLS-terminating proxy or load balancer, also set `TRUSTED_HTTPS_PROXY_ADDRESSES`.
 
-### 8.3 WAR for the TEST server
+### 8.3 WAR for the DEV / TEST server
 
-1. Apply the **Local / Test** column of [section 6.2](#62-localtest-vs-deployed-server-toggles).
-2. If the test host is internal and HTTP-only (no TLS), build with the `internal-http` Angular configuration:
+1. In `application.properties`, set the **dev** RMF user value (see [section 6.2](#62-dev-test-server-vs-online-production-server)).
+2. Build the WARs:
+
+```powershell
+.\build-war.ps1
+```
+
+3. If the dev server is internal and HTTP-only (no TLS), build with the `internal-http` Angular configuration instead and set `REQUIRE_HTTPS=false` on that server:
 
 ```powershell
 .\build-war.ps1 -AngularConfiguration internal-http
 ```
-
-3. On the test server set `REQUIRE_HTTPS=false` (or start the backend with `-Dspring.profiles.active=internal-http`).
 
 > Never use `internal-http` / `REQUIRE_HTTPS=false` for internet-facing deployments.
 
@@ -354,7 +359,7 @@ Delete `session-cookies.txt` after testing and never share it.
 | `429` on OTP resend | Wait for `retryAfterSeconds` (1-minute cooldown) |
 | OCR not working after deployment | Verify `.wasm`, `.mjs`, `.traineddata` assets under `/FreightCodeWeb/assets/` return correct content types |
 | Garbled log characters | Run `chcp 65001`, set UTF-8 console encoding, and add `-Dfile.encoding=UTF-8` on the server |
-| Works locally, fails on server (or reverse) | Re-check the [local/deployed toggles](#62-localtest-vs-deployed-server-toggles) and rebuild the WAR |
+| Works locally, fails on server (or reverse) | Re-check the RMF user value in `application.properties` ([section 6.2](#62-dev-test-server-vs-online-production-server)) and rebuild the WAR |
 | Jakarta/`javax` errors | Spring Boot 2.7 needs a Servlet 3.1 (`javax.servlet`) container; Jakarta-only containers are unsupported |
 
 ---
