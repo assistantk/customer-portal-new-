@@ -5,6 +5,7 @@ import com.cris.customerportal.dto.RmsApiResponse;
 import com.cris.customerportal.dto.RmsLoginRequest;
 import com.cris.customerportal.dto.RmsOtpGenerateRequest;
 import com.cris.customerportal.dto.RmsOtpVerifyRequest;
+import com.cris.customerportal.dto.RmsSessionMaintenanceRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -39,9 +40,29 @@ class RmsAuthOrchestratorTest {
                 RmsApiClient.normalizeApiBaseUrl("http://rms.example.org/RMS path"));
     }
 
+    private static void stubSessionTermination(RmsApiClient client) {
+        RmsApiResponse ok = new RmsApiResponse();
+        ok.setErrorNo("");
+        when(client.terminateAllSessions(any(RmsSessionMaintenanceRequest.class))).thenReturn(ok);
+    }
+
+    @Test
+    void logoutAllSessionsRunsBeforeLoginAndLoginSkippedOnFailure() {
+        RmsApiClient client = mock(RmsApiClient.class);
+        RmsApiResponse failed = new RmsApiResponse();
+        failed.setStatus("E");
+        failed.setErrorNo("99");
+        when(client.terminateAllSessions(any(RmsSessionMaintenanceRequest.class))).thenReturn(failed);
+        RmsAuthOrchestrator o = new RmsAuthOrchestrator(client, "FreightCodeGenerator", "1.1.1.1");
+        assertThrows(RmsApiException.class,
+                () -> o.validateCredentials("SREEJU", "x", "TKD", "10.0.0.5", "S1"));
+        verify(client, never()).validateUser(any(RmsLoginRequest.class));
+    }
+
     @BeforeEach
     void setUp() {
         mockClient = mock(RmsApiClient.class);
+        stubSessionTermination(mockClient);
         RmsApiResponse accepted = new RmsApiResponse();
         accepted.setErrorNo("0");
         accepted.setUserId("SREEJU");
@@ -62,7 +83,7 @@ class RmsAuthOrchestratorTest {
     // Credential validation tests
     // ─────────────────────────────────────────────────────────────
     @Test
-    void validateCredentials_sendsHttpSessionIdAndDynamicClientIdWithoutTerminatingOtherSessions() {
+    void validateCredentials_terminatesPriorSessionsAndSendsHttpSessionIdAndDynamicClientId() {
         RmsApiResponse loginResponse = new RmsApiResponse();
         loginResponse.setErrorNo("0");
         loginResponse.setUserId("SREEJU");
@@ -80,6 +101,9 @@ class RmsAuthOrchestratorTest {
         assertEquals("202", ctx.getLoginRequest().getF_SESNNUMB());
         assertEquals("192.168.1.100", ctx.getLoginRequest().getF_CLNTID());
 
+        verify(mockClient).terminateAllSessions(argThat(req ->
+                "SREEJU".equals(req.getF_USERID())
+                        && TEST_CLIENT_ID.equals(req.getF_CLNTID())));
         verify(mockClient).validateUser(argThat(req ->
                 "SREEJU".equals(req.getF_USERID())
                         && TEST_CLIENT_ID.equals(req.getF_CLNTID())
@@ -269,6 +293,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void test9_liveMode_validCredentials_advancesToDesignation() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
         RmsApiResponse successResponse = new RmsApiResponse();
         successResponse.setErrorNo("0");
@@ -300,6 +325,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void test10_liveMode_invalidCredentials_rejectedWithoutMockFallback() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
 
         RmsApiResponse failResponse = new RmsApiResponse();
@@ -320,6 +346,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void successfulRmsStatusWithoutRolesDoesNotAdvanceToDesignation() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator =
                 new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
         RmsApiResponse successWithoutRoles = new RmsApiResponse();
@@ -336,6 +363,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void test11_liveMode_serverUnavailable_throwsApiExceptionWithoutMockFallback() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
 
         when(clientMock.validateUser(any(RmsLoginRequest.class)))
@@ -352,6 +380,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void test12_liveMode_otpGenerationAndVerification_succeeds() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
 
         RmsAuthSessionContext ctx = new RmsAuthSessionContext();
@@ -386,6 +415,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void resendOtp_isBlockedForOneMinuteAfterSuccessfulInitialGeneration() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsApiResponse successResponse = new RmsApiResponse();
         successResponse.setErrorNo("0");
         when(clientMock.generateOtp(any(RmsOtpGenerateRequest.class))).thenReturn(successResponse);
@@ -419,6 +449,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void subsequentLoginUsesInitialGenerationOperationAgainAfterCooldown() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsApiResponse successResponse = new RmsApiResponse();
         successResponse.setErrorNo("0");
         when(clientMock.generateOtp(any(RmsOtpGenerateRequest.class))).thenReturn(successResponse);
@@ -449,6 +480,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void repeatedInitialGenerationDoesNotCallRmsAgainOnceOtpIsPending() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsApiResponse successResponse = new RmsApiResponse();
         successResponse.setErrorNo("0");
         when(clientMock.generateOtp(any(RmsOtpGenerateRequest.class))).thenReturn(successResponse);
@@ -485,6 +517,8 @@ class RmsAuthOrchestratorTest {
         assertTrue(parsed.extractAllDesignations().contains("DCM"));
 
         RmsApiClient clientMock = mock(RmsApiClient.class);
+
+        stubSessionTermination(clientMock);
         when(clientMock.validateUser(any(RmsLoginRequest.class))).thenReturn(parsed);
 
         RmsAuthOrchestrator liveOrchestrator = new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
@@ -575,6 +609,8 @@ class RmsAuthOrchestratorTest {
         assertFalse(response.isOtpGenerationAccepted("OTHERUSER"));
 
         RmsApiClient clientMock = mock(RmsApiClient.class);
+
+        stubSessionTermination(clientMock);
         when(clientMock.generateOtp(any(RmsOtpGenerateRequest.class))).thenReturn(response);
         RmsAuthOrchestrator liveOrchestrator =
                 new RmsAuthOrchestrator(clientMock, "FreightCodeGenerator", "1.1.1.1");
@@ -620,6 +656,7 @@ class RmsAuthOrchestratorTest {
     @Test
     void resendOtp_usesRegnrtOtpServiceName() {
         RmsApiClient clientMock = mock(RmsApiClient.class);
+        stubSessionTermination(clientMock);
         RmsApiResponse successResponse = new RmsApiResponse();
         successResponse.setErrorNo("0");
         when(clientMock.generateOtp(any(RmsOtpGenerateRequest.class))).thenReturn(successResponse);

@@ -6,6 +6,7 @@ import com.cris.customerportal.dto.RmsLoginRequest;
 import com.cris.customerportal.dto.RmsSelectDesignationRequest;
 import com.cris.customerportal.dto.RmsValidateUserRequest;
 import com.cris.customerportal.dto.RmsVerifyOtpRequest;
+import com.cris.customerportal.service.ActiveSessionRegistry;
 import com.cris.customerportal.service.CaptchaService;
 import com.cris.customerportal.service.RmsApiException;
 import com.cris.customerportal.service.RmsAuthOrchestrator;
@@ -50,6 +51,7 @@ public class AuthController {
     private final RmsAuthOrchestrator rmsAuthOrchestrator;
     private final boolean requireHttps;
     private final Set<String> trustedHttpsProxyAddresses;
+    private final ActiveSessionRegistry activeSessions;
 
     public AuthController(CaptchaService captchaService) {
         this(captchaService, null, false, "");
@@ -68,12 +70,23 @@ public class AuthController {
         this(captchaService, rmsAuthOrchestrator, requireHttps, "");
     }
 
+    public AuthController(
+            CaptchaService captchaService,
+            RmsAuthOrchestrator rmsAuthOrchestrator,
+            boolean requireHttps,
+            String trustedHttpsProxyAddresses) {
+        this(captchaService, rmsAuthOrchestrator, requireHttps, trustedHttpsProxyAddresses,
+                new ActiveSessionRegistry());
+    }
+
     @Autowired
     public AuthController(
             CaptchaService captchaService,
             @Autowired(required = false) RmsAuthOrchestrator rmsAuthOrchestrator,
             @Value("${app.security.require-https:true}") boolean requireHttps,
-            @Value("${app.security.trusted-https-proxy-addresses:}") String trustedHttpsProxyAddresses) {
+            @Value("${app.security.trusted-https-proxy-addresses:}") String trustedHttpsProxyAddresses,
+            ActiveSessionRegistry activeSessions) {
+        this.activeSessions = activeSessions;
         this.captchaService = captchaService;
         this.rmsAuthOrchestrator = rmsAuthOrchestrator;
         this.requireHttps = requireHttps;
@@ -436,6 +449,8 @@ public class AuthController {
                 session.setAttribute(RMS_LOGOUT_CONTEXT_KEY, ctx.getLoginRequest());
             }
             session.setMaxInactiveInterval(AUTHENTICATED_SESSION_TIMEOUT_SECONDS);
+            // This is now the only valid session for this user; earlier devices are logged out.
+            activeSessions.register(authenticatedUser.getUserId(), session);
 
             LOGGER.info("User successfully verified OTP. Status: {}. Authenticated session established.",
                     HttpStatus.OK.value());
@@ -506,7 +521,10 @@ public class AuthController {
             return ResponseEntity.ok(body);
         }
 
-        RmsLoginRequest logoutReq = (RmsLoginRequest) session.getAttribute(RMS_LOGOUT_CONTEXT_KEY);
+        // A superseded session must not call RMS logout, which could end the newer device's session.
+        RmsLoginRequest logoutReq = activeSessions.isSuperseded(session)
+                ? null
+                : (RmsLoginRequest) session.getAttribute(RMS_LOGOUT_CONTEXT_KEY);
 
         session.invalidate();
 
@@ -538,6 +556,15 @@ public class AuthController {
     @GetMapping({ "/session", "/me" })
     public ResponseEntity<?> checkSession(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
+        if (session != null && activeSessions.isSuperseded(session)) {
+            session.invalidate();
+            Map<String, Object> body = new HashMap<>();
+            body.put("success", false);
+            body.put("authenticated", false);
+            body.put("code", "SESSION_SUPERSEDED");
+            body.put("message", "Your session has been terminated because this account was logged in from another device.");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
+        }
         if (session != null) {
             AuthUserDto user = (AuthUserDto) session.getAttribute(AUTH_SESSION_KEY);
             if (user != null) {

@@ -1,132 +1,76 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<configuration>
 
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <!-- PROPERTIES: Fallback defaults guarantee valid paths even before Spring initializes. -->
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <property name="LOG_PATH" value="${LOG_PATH:-${logging.file.path:-/switch/applogs/WEBAPPI/FreightCodeLog}}"/>
-    <property name="CLASS_LOG_MAX_SIZE" value="${logging.class-file.max-size:-20MB}"/>
-    <property name="CLASS_LOG_MAX_HISTORY" value="${logging.class-file.max-history:-30}"/>
-    <property name="CLASS_LOG_TOTAL_SIZE_CAP" value="${logging.class-file.total-size-cap:-1GB}"/>
-    <property name="CLASS_LOG_MAX_OPEN_FILES" value="${logging.class-file.max-open-files:-100}"/>
-    <property name="CLASS_LOG_TIMEOUT" value="${logging.class-file.timeout:-30 minutes}"/>
+<configuration scan="true">
+    <statusListener class="ch.qos.logback.core.status.OnConsoleStatusListener"/>
 
-    <!-- Spring Boot environment property resolution -->
-    <springProperty scope="context" name="LOG_PATH" source="logging.file.path" defaultValue="/switch/applogs/WEBAPPI/FreightCodeLog"/>
-    <springProperty scope="context" name="CLASS_LOG_MAX_SIZE" source="logging.class-file.max-size" defaultValue="20MB"/>
-    <springProperty scope="context" name="CLASS_LOG_MAX_HISTORY" source="logging.class-file.max-history" defaultValue="30"/>
-    <springProperty scope="context" name="CLASS_LOG_TOTAL_SIZE_CAP" source="logging.class-file.total-size-cap" defaultValue="1GB"/>
-    <springProperty scope="context" name="CLASS_LOG_MAX_OPEN_FILES" source="logging.class-file.max-open-files" defaultValue="100"/>
-    <springProperty scope="context" name="CLASS_LOG_TIMEOUT" source="logging.class-file.timeout" defaultValue="30 minutes"/>
+    <!--
+        Server-wise folder:
+          1) -DLOG_INSTANCE=<name> given  -> that folder
+          2) not given                    -> <HOSTNAME>
+        Base folder can be overridden with -DLOG_BASE=<dir> (e.g. ./logs for local runs).
+    -->
+    <property name="LOG_BASE" value="${LOG_BASE:-/switch/applogs/WEBAPP/FreightCode}"/>
+    <property name="LOG_PATH" value="${LOG_BASE}/${LOG_INSTANCE:-${HOSTNAME}}"/>
+    <property name="LOG_PATTERN" value="%d{dd-MM-yyyy HH:mm:ss.SSS} [%thread] [%X{requestId:-no-rid}] %-5level %logger - %msg%n"/>
 
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <!-- APPENDERS                                                                           -->
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-
-    <!-- Console: all levels, coloured in dev, plain in prod -->
-    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <!-- Console -->
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{requestId:-no-rid}] %logger{36} - %msg%n%ex{full}</pattern>
+            <pattern>${LOG_PATTERN}</pattern>
             <charset>UTF-8</charset>
-            <immediateFlush>true</immediateFlush>
         </encoder>
     </appender>
 
-    <!-- Rolling file: all levels, 20 MB size roll, 30-day history, 1 GB cap -->
-    <appender name="FILE_ALL" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>${LOG_PATH}/FreightCodeLog.log</file>
+    <!-- Common application.log (all logs go here) -->
+    <appender name="APP_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/application.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_PATH}/FreightCodeLog.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
-            <maxFileSize>20MB</maxFileSize>
+            <fileNamePattern>${LOG_PATH}/archive/application.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+            <maxFileSize>50MB</maxFileSize>
             <maxHistory>30</maxHistory>
-            <totalSizeCap>1GB</totalSizeCap>
+            <totalSizeCap>5GB</totalSizeCap>
         </rollingPolicy>
         <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{requestId:-no-rid}] %logger{36} - %msg%n%ex{full}</pattern>
+            <pattern>${LOG_PATTERN}</pattern>
             <charset>UTF-8</charset>
-            <immediateFlush>true</immediateFlush>
         </encoder>
     </appender>
 
-    <!-- Rolling file: errors only, 20 MB size roll, 30-day history, 200 MB cap -->
-    <appender name="FILE_ERROR" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>${LOG_PATH}/FreightCodeError.log</file>
-        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
-            <level>ERROR</level>
-        </filter>
-        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_PATH}/FreightCodeError.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
-            <maxFileSize>20MB</maxFileSize>
-            <maxHistory>30</maxHistory>
-            <totalSizeCap>200MB</totalSizeCap>
-        </rollingPolicy>
-        <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{requestId:-no-rid}] %logger{36} - %msg%n%ex{full}</pattern>
-            <charset>UTF-8</charset>
-            <immediateFlush>true</immediateFlush>
-        </encoder>
-    </appender>
-
-    <!-- Each application logger gets a lazily-created, independently-rotated file in its class folder. -->
-    <appender name="CLASS_FILES" class="ch.qos.logback.classic.sift.SiftingAppender">
-        <timeout>${CLASS_LOG_TIMEOUT}</timeout>
-        <maxAppenderCount>${CLASS_LOG_MAX_OPEN_FILES}</maxAppenderCount>
-        <discriminator class="com.cris.customerportal.config.ClassNameDiscriminator"/>
+    <!-- Class-wise file, package-wise folder (automatic) -->
+    <appender name="CLASS_FILE" class="ch.qos.logback.classic.sift.SiftingAppender">
+        <discriminator class="com.cris.customerportal.config.LoggerNameDiscriminator">
+            <key>loggerPath</key>
+            <!-- kept separate from application.log so the files never clash -->
+            <defaultValue>_misc</defaultValue>
+        </discriminator>
         <sift>
-            <appender name="CLASS-${classFile}" class="ch.qos.logback.core.rolling.RollingFileAppender">
-                <file>${LOG_PATH}/${classFile}.log</file>
+            <appender name="FILE-${loggerPath}" class="ch.qos.logback.core.rolling.RollingFileAppender">
+                <file>${LOG_PATH}/${loggerPath}.log</file>
                 <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-                    <fileNamePattern>${LOG_PATH}/archive/${classFile}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
-                    <maxFileSize>${CLASS_LOG_MAX_SIZE}</maxFileSize>
-                    <maxHistory>${CLASS_LOG_MAX_HISTORY}</maxHistory>
-                    <totalSizeCap>${CLASS_LOG_TOTAL_SIZE_CAP}</totalSizeCap>
+                    <fileNamePattern>${LOG_PATH}/archive/${loggerPath}.%d{yyyy-MM-dd}.%i.log</fileNamePattern>
+                    <maxFileSize>50MB</maxFileSize>
+                    <maxHistory>30</maxHistory>
+                    <totalSizeCap>1GB</totalSizeCap>
                 </rollingPolicy>
                 <encoder>
-                    <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} | %-5level | class=%X{className:-n/a} [%logger] | method=%X{methodName:-n/a} caller=%M | [%thread] | [requestId=%X{requestId:-no-rid}] | %msg%n%ex{full}</pattern>
+                    <pattern>${LOG_PATTERN}</pattern>
                     <charset>UTF-8</charset>
-                    <immediateFlush>true</immediateFlush>
                 </encoder>
             </appender>
         </sift>
     </appender>
 
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <!-- BASELINE LOGGERS & ROOT: Active by default in all environments                      -->
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <logger name="com.cris.customerportal" level="INFO" additivity="true"/>
-    <logger name="org.hibernate.SQL"                                    level="DEBUG" additivity="true"/>
-    <logger name="org.springframework.jdbc.core.JdbcTemplate"           level="DEBUG" additivity="true"/>
+    <!-- com.cris.customerportal.* : console + application.log + class-wise file -->
+    <logger name="com.cris.customerportal" level="INFO" additivity="false">
+        <appender-ref ref="STDOUT"/>
+        <appender-ref ref="APP_FILE"/>
+        <appender-ref ref="CLASS_FILE"/>
+    </logger>
 
+    <!-- Spring/Hibernate/other framework logs: console + application.log -->
     <root level="INFO">
-        <appender-ref ref="CONSOLE"/>
-        <appender-ref ref="FILE_ALL"/>
-        <appender-ref ref="FILE_ERROR"/>
-        <appender-ref ref="CLASS_FILES"/>
+        <appender-ref ref="STDOUT"/>
+        <appender-ref ref="APP_FILE"/>
     </root>
-
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <!-- PROFILE: dev — DEBUG application logging; SQL bind values are never logged.        -->
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <springProfile name="dev">
-        <logger name="com.cris.customerportal" level="DEBUG"/>
-        <logger name="org.springframework.web" level="DEBUG"/>
-        <logger name="org.springframework.web.servlet.DispatcherServlet" level="DEBUG"/>
-    </springProfile>
-
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <!-- PROFILE: prod — INFO only; SQL at DEBUG level but NO bind values                   -->
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <springProfile name="prod">
-        <logger name="com.cris.customerportal" level="INFO"/>
-        <logger name="org.springframework.web" level="WARN"/>
-        <logger name="org.springframework.security" level="WARN"/>
-    </springProfile>
-
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <!-- DEFAULT (no profile active / test / local without a profile flag)                  -->
-    <!-- ─────────────────────────────────────────────────────────────────────────────────── -->
-    <springProfile name="!dev &amp; !prod">
-        <logger name="com.cris.customerportal" level="DEBUG"/>
-    </springProfile>
 
 </configuration>

@@ -39,6 +39,12 @@ class RmsAuthControllerTest {
         captchaService = mock(CaptchaService.class);
 
         RmsApiClient mockClient = mock(RmsApiClient.class);
+        RmsApiResponse termAccepted = new RmsApiResponse();
+        termAccepted.setErrorNo("");
+        termAccepted.setStatus("S");
+        termAccepted.setSrvcName("ATSESNMNTC");
+        when(mockClient.terminateAllSessions(any())).thenReturn(termAccepted);
+
         RmsApiResponse credentialsAccepted = new RmsApiResponse();
         credentialsAccepted.setErrorNo("0");
         credentialsAccepted.setUserId("SREEJU");
