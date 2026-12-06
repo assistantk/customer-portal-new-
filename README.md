@@ -1,71 +1,200 @@
-# CRIS Freight Code Generator
+# CRIS Freight Code Generator (Customer Portal)
 
-The portal consists of an Angular single-page frontend and a Spring Boot REST backend. They are built and deployed as two independent WebLogic applications:
+A web portal for Indian Railways freight customers/officials to register, search, verify and request changes to FOIS master codes (Global Customer Code, Handling Agent Code, Ownership Code, GSTIN). It is built and deployed as **two independent WebLogic applications**:
 
 | Application | WAR | Context root | Purpose |
 |---|---|---|---|
-| Angular frontend | `FreightCodeWeb.war` | `/FreightCodeWeb` | Static production application |
-| Spring Boot backend | `FreightCodeApi.war` | `/FreightCodeApi` | Authentication, customer APIs, and database-backed services |
+| Angular frontend | `FreightCodeWeb.war` | `/FreightCodeWeb` | Static production web app (UI) |
+| Spring Boot backend | `FreightCodeApi.war` | `/FreightCodeApi` | Authentication, customer APIs, DB-backed services |
 
-The expected same-origin URLs are:
+Same-origin URLs once deployed:
 
 - Frontend: `http://host:port/FreightCodeWeb/`
 - Backend: `http://host:port/FreightCodeApi/`
-- Production API base: `/FreightCodeApi/api`
+- API base used by the frontend in production: `/FreightCodeApi/api`
 
-## Technology and source layout
+---
 
-- **Frontend:** Angular 22, TypeScript, RxJS, CSS; source in `angular-frontend/`.
-- **OCR:** `pdfjs-dist` and `tesseract.js`, running in the browser.
-- **Backend:** Spring Boot 2.7.12 and Java 8-compatible source; source in `src/main/java/`.
-- **Database:** Oracle via JDBC/JPA. Authentication looks up users in `TMS3T.AEM_USER`.
-- **Build:** npm/Angular CLI and the Maven wrapper (`mvnw.cmd`).
-- **Deployment:** Two separate WebLogic WARs built by `build-war.ps1`.
+## Table of Contents
 
-```text
+1. [Features](#1-features)
+2. [Technology Stack](#2-technology-stack)
+3. [Project Structure](#3-project-structure)
+4. [Software Requirements Specification (SRS)](#4-software-requirements-specification-srs)
+5. [Prerequisites](#5-prerequisites)
+6. [Configuration](#6-configuration)
+7. [Run Locally](#7-run-locally)
+8. [Build WAR Files](#8-build-war-files)
+9. [Deploy on WebLogic](#9-deploy-on-weblogic)
+10. [How to Use the Application](#10-how-to-use-the-application)
+11. [API Reference](#11-api-reference)
+12. [Authentication & Security](#12-authentication--security)
+13. [Logging](#13-logging)
+14. [Smoke Tests](#14-smoke-tests)
+15. [Troubleshooting](#15-troubleshooting)
+
+---
+
+## 1. Features
+
+- **Login with RMS authentication**: User ID + password + division code + CAPTCHA, then designation selection and OTP verification.
+- **Role-based access**: every valid RMS role can open Home; **Code Generation** and **Verification** need the `SR-DCM` designation.
+- **Registration / update forms** for Global Customer, Handling Agent and Ownership codes (city optional).
+- **Verification screen**: search by Global Customer Code, GSTIN, Handling Agent Code or Ownership Code.
+- **DBA request emails**: INSERT / UPDATE / DELETE SQL is emailed to the DBA, who reviews and executes it manually. The application never executes these statements itself.
+- **Admin Delete Request page**: Global Code and Handling Agent Code only, with company-name confirmation before emailing.
+- **Browser-side OCR** (PAN and documents) using `tesseract.js` and `pdfjs-dist`.
+- **Session security**: server-side sessions, 4-hour inactivity timeout, cross-tab logout, HTTPS enforcement for credentials.
+- **Production-grade logging** with request IDs and sensitive-data masking.
+
+## 2. Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | Angular 22, TypeScript, RxJS, CSS (hash routing) |
+| OCR | `pdfjs-dist`, `tesseract.js` (runs in browser) |
+| Backend | Spring Boot 2.7.12 (Spring Framework 5.3), Java 8-compatible source, `javax.servlet` |
+| Database | Oracle via JDBC/JPA (users looked up in `TMS3T.AEM_USER`) |
+| External services | RMS REST endpoints (credential validation, OTP), SMTP (DBA emails) |
+| Build tools | npm + Angular CLI, Maven Wrapper (`mvnw` / `mvnw.cmd`), PowerShell script `build-war.ps1` |
+| Logging | SLF4J + Logback, AOP monitoring, MDC request tracing |
+| App server | Oracle WebLogic (two separate WAR deployments) |
+
+## 3. Project Structure
+
+```
 customer-portal-new-/
 ├── angular-frontend/
-│   ├── deployment/WEB-INF/           # Frontend WAR descriptors
-│   ├── public/assets/                 # Logos, railway background, OCR assets
+│   ├── deployment/WEB-INF/            # Frontend WAR descriptors (weblogic.xml)
+│   ├── public/assets/                 # Logos, background, OCR assets
 │   ├── src/app/                       # Pages, layout, services, auth guards
-│   ├── src/environments/              # Development and production API base URLs
-│   └── src/proxy.conf.json            # Local Angular-to-Spring proxy
+│   ├── src/environments/              # Dev and production API base URLs
+│   └── src/proxy.conf.json            # Local Angular -> Spring proxy
 ├── src/main/java/com/cris/customerportal/
-│   ├── config/                        # CORS and authentication interceptor
+│   ├── config/                        # CORS, authentication interceptor
 │   ├── controller/                    # Auth and customer REST controllers
 │   ├── repository/                    # Oracle/JDBC repositories
 │   └── service/                       # Authentication and business services
-├── src/main/webapp/WEB-INF/weblogic.xml # Backend context root
+├── src/main/webapp/WEB-INF/weblogic.xml   # Backend context root
 ├── pom.xml                            # Backend WAR build
-├── build-war.ps1                      # Builds both WARs
-└── dist/deployment/                   # Final frontend and backend WARs
+├── build-war.ps1                      # Builds BOTH WARs
+├── .env.example                       # Template for environment variables
+└── dist/deployment/                   # Output: final frontend + backend WARs
 ```
 
-## Local development
+## 4. Software Requirements Specification (SRS)
 
-### Requirements
+### 4.1 Purpose and scope
+The portal lets authorised railway users generate, verify and request changes to FOIS freight master codes while keeping all database changes under DBA control.
 
-- Java 8 or later, using a JDK compatible with the installed Maven and target WebLogic.
-- Node.js/npm versions supported by the Angular dependencies in `angular-frontend/package.json`.
-- Oracle and SMTP connectivity for backend functions requiring those services.
+### 4.2 Users
+| User | Access |
+|---|---|
+| Any valid RMS user | Login, Home |
+| `SR-DCM` designation | Code Generation, Verification |
+| Admin | Delete Request page |
+| DBA (email recipient) | Reviews and executes emailed SQL |
 
-Configure the variables listed in `.env.example` for local backend use. Use approved values and do not commit credentials.
+### 4.3 Functional requirements
+| ID | Requirement |
+|---|---|
+| FR-1 | The system shall serve a server-validated, single-use CAPTCHA before authentication. |
+| FR-2 | The system shall validate credentials against RMS (`ATVLDTUSER`) and list the designations returned. |
+| FR-3 | The user shall select a designation and verify an OTP (generated, delivered and verified by RMS) before a session is created. |
+| FR-4 | OTP resend shall be limited by a 1-minute cooldown per user (HTTP 429 with `retryAfterSeconds`). |
+| FR-5 | The system shall restrict Code Generation and Verification to `SR-DCM`, enforced by Angular route guards and the backend session interceptor. |
+| FR-6 | The system shall support searching Global Customer, GSTIN, Handling Agent and Ownership records. |
+| FR-7 | The system shall generate INSERT/UPDATE requests and email them to the DBA. For updates, only changed fields are included; no-change requests are rejected (`No changes detected for this record.`). |
+| FR-8 | Ownership registration shall check ownership tables independently and permit INSERT only when the code exists in the global-customer table. |
+| FR-9 | The admin shall be able to request DELETE for Global Code / Handling Agent Code after confirming the verified company name. |
+| FR-10 | The system shall extract data from uploaded documents using in-browser OCR. |
+| FR-11 | The system shall provide logout, session check and cross-tab logout. |
 
-Start the Spring Boot backend from the repository root:
+### 4.4 Non-functional requirements
+| Area | Requirement |
+|---|---|
+| Security | TLS for browser-to-backend; credential submission rejected over non-HTTPS unless explicitly overridden for internal test; passwords never stored in the browser; logs mask credentials and PII. |
+| Session | 4 hours inactivity (authenticated), 30 minutes (pre-auth). |
+| Compatibility | Servlet 3.1-compatible container (`javax.*`); Jakarta-only containers are not supported. |
+| Maintainability | Two independently deployable WARs; environment-based configuration. |
+| Observability | Request-ID tracing via `X-Request-Id`; console logging captured by WebLogic. |
+| Network | Backend must reach Oracle, RMS and SMTP; RMS traffic is plain HTTP and must stay on the trusted CRIS network. |
+
+### 4.5 Hardware / software requirements
+| Item | Requirement |
+|---|---|
+| Developer machine | Windows with PowerShell (build script is `.ps1`), 8 GB RAM recommended |
+| JDK | Java 8 or later, compatible with Maven and the target WebLogic |
+| Node.js / npm | Version supported by `angular-frontend/package.json` |
+| Server | Oracle WebLogic (version to be confirmed with the server administrator) |
+| Database | Oracle |
+| Linux server extras | `-Djava.awt.headless=true`, `fontconfig` and a font package (e.g. `fonts-dejavu-core` / `dejavu-sans-fonts`) for CAPTCHA rendering |
+| Browser | Modern evergreen browser (Chrome, Edge, Firefox) |
+
+### 4.6 External interfaces
+- **RMS**: `ATVLDTUSER` (credential validation), `RTGNRTOTP` (OTP generate/resend), `RTVRFYOTP` (OTP verify).
+- **Oracle DB**: `TMS3T.AEM_USER`, `MEMGLBLCUST`, `MEMGLBLHNDGAGNT`, `MEMWGONOWNRSHIP`.
+- **SMTP**: DBA request emails.
+
+## 5. Prerequisites
+
+Install:
+
+1. JDK 8+ and set `JAVA_HOME`
+2. Node.js + npm
+3. Git
+4. Network access to Oracle, RMS and SMTP (needed for backend features)
+
+Maven does not need installing; use the bundled wrapper (`mvnw.cmd`).
 
 ```powershell
-# Configure this terminal for UTF-8 output.
-[Console]::InputEncoding = [System.Text.UTF8Encoding]::new()
+git clone https://github.com/assistantk/customer-portal-new-.git
+cd customer-portal-new-
+```
+
+## 6. Configuration
+
+### 6.1 Environment variables
+Copy `.env.example` and fill in approved values. **Never commit real credentials.**
+
+| Variable | Purpose |
+|---|---|
+| Oracle and SMTP variables | See `.env.example` for the full list |
+| `RMS_API_BASE_URL` | RMS base for credential validation (backend appends `/ATVLDTUSER`) |
+| `RMS_OTP_API_BASE_URL` | RMS base for OTP (appends `/RTGNRTOTP`, `/RTVRFYOTP`) |
+| `REQUIRE_HTTPS` | `true` (default). Set `false` only for local HTTP dev or an isolated internal HTTP test host |
+| `TRUSTED_HTTPS_PROXY_ADDRESSES` | Comma-separated proxy IPs allowed to send `X-Forwarded-Proto: https` |
+
+### 6.2 Local/Test vs Deployed Server toggles
+
+Before running locally or building a **test** WAR, make these changes. For the **deployed (online) server**, do exactly the opposite.
+
+| File | Local / Test | Deployed Server |
+|---|---|---|
+| `application.properties` (datasource) | **Comment** the `spring.datasource` JNDI line (it points to the RMF test DB) and **uncomment** the 4 DB credential lines below it | Uncomment the JNDI line, comment the 4 credential lines |
+| `pom.xml` | **Comment** the `skip true` and `diff` lines | Uncomment them |
+| `application.properties` (SMTP) | **Uncomment** the 4 SMTP host/port lines (values come from the env file) and **comment** the other 4 SMTP lines below them | Opposite |
+
+> Always rebuild the WAR after changing these files.
+
+## 7. Run Locally
+
+### Step 1: Start the backend (Spring Boot)
+
+From the repository root in PowerShell:
+
+```powershell
+[Console]::InputEncoding  = [System.Text.UTF8Encoding]::new()
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 chcp 65001
 .\mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-Maven compiles Java sources as UTF-8 and Logback writes console output as UTF-8. Deployed WARs write logs to the WebLogic server log, so startup does not depend on an application-specific directory or its permissions. For Windows CMD, run `chcp 65001` before starting the application. Use a terminal font with Unicode coverage for characters such as `µ`; code-page and font settings affect display, not the UTF-8 log output.
+Backend listens on `http://localhost:8080`. For plain-HTTP local development only, set `REQUIRE_HTTPS=false`.
 
-By default, Spring Boot listens at `http://localhost:8080`. For local HTTP development, `REQUIRE_HTTPS=false` may be used only for browser-to-backend traffic; do not use it in deployed environments. Credential validation always calls the live RMS API at `http://10.60.201.192:7101/RMS/ATVLDTUSER` by default. Local mock credential authentication is disabled.
+### Step 2: Start the frontend (Angular)
 
-In another PowerShell terminal, start Angular:
+In a second terminal:
 
 ```powershell
 Set-Location .\angular-frontend
@@ -73,83 +202,58 @@ npm ci
 npm start
 ```
 
-Angular listens at `http://localhost:4200`. The development environment uses `/api`; `src/proxy.conf.json` forwards those requests to `http://localhost:8080`. Angular uses hash routing, so client routes such as login can be refreshed without server-side SPA rewrite support.
+Open `http://localhost:4200`. The dev environment calls `/api`, and `src/proxy.conf.json` forwards it to `http://localhost:8080`.
 
-## API and authentication
-
-The `AuthController` is mapped at `/api/auth`:
-
-| Method | Local path | Purpose |
-|---|---|---|
-| `GET` | `/api/auth/captcha` | Creates a session-bound CAPTCHA image; the answer is not sent to Angular |
-| `POST` | `/api/auth/validate-user` | Validates `userId`, `password`, `divisionCode`, and one-time `captchaInput` before RMS authentication |
-| `POST` | `/api/auth/select-designation` | Confirms a designation returned for the authenticated RMS account and requests the initial OTP |
-| `POST` | `/api/auth/resend-otp` | Requests an OTP resend after the server-enforced cooldown |
-| `POST` | `/api/auth/verify-otp` | Verifies the OTP before creating the authenticated session |
-| `POST` | `/api/auth/login` | Validates JSON `{"userId":"...","password":"...","captchaInput":"..."}` and creates a server-side session on success |
-| `GET` | `/api/auth/session` | Checks the session; `/api/auth/me` is an alias |
-| `POST` | `/api/auth/logout` | Invalidates the current session |
-
-Authenticated sessions expire after four hours of inactivity; the pre-authentication session keeps its existing 30-minute limit. Angular also logs out after four hours hidden, requests the same POST logout endpoint on tab close using `sendBeacon` with a keepalive fetch fallback, and synchronizes logout across open tabs in the same browser session. A new login does not terminate existing sessions on other devices; explicit logout invalidates only the requesting servlet session. Protected customer APIs require an authenticated servlet session.
-
-CAPTCHA answers are single-use and validated by Spring before RMS authentication or database lookup. RMS login loads its challenge from `/api/auth/captcha` and submits the answer with the user ID, password, and division code to `/api/auth/validate-user`. After RMS validates credentials, the portal displays the designations returned by `ATVLDTUSER`; the user selects one before the portal requests and verifies an OTP through RMS. The selected designation is stored in the authenticated session. Every valid RMS role can access Home, while Code Generation and Verification require the selected `SR-DCM` designation; Angular route guards and the backend session interceptor enforce this restriction. Production Angular uses the same-origin relative `/FreightCodeApi/api` URL and refuses to submit login credentials unless both the page and resolved API URL use HTTPS. The backend also rejects credential-submission requests unless the servlet request is secure; TLS should terminate at the WebLogic HTTPS listener, or a trusted proxy must correctly expose the secure request to the servlet container. HTTP development is supported only with the explicit `REQUIRE_HTTPS=false` override. Backend RMS requests do not follow redirects. RMS credential validation uses the configured `RMS_API_BASE_URL` (default `http://10.60.201.192:7101/RMS`) and appends `/ATVLDTUSER`. The RMS connection uses plain HTTP, so the password is not encrypted between the backend and RMS; restrict this traffic to the trusted CRIS network. Legacy login also validates the challenge before database lookup. Login accepts either `AAVUSERID` or `AAVEMAILID` from `TMS3T.AEM_USER`, with case-insensitive identifier matching. A matched account is eligible only when `AACUSERDELTFLAG = 'N'`, `AADRTRMNTDATE > SYSDATE`, `AADPSWDXPRYTIME > SYSDATE`, and `AACEDSPFLAG = 'E'`; Oracle evaluates these predicates so null or expired values fail. The backend retrieves `AAVPSWD` and asks Oracle to calculate the configured legacy representation using `DBMS_UTILITY.GET_HASH_VALUE`; it does not read `AAVOLDPSWD` or calculate a replacement hash in Java. The source expression matches the DBA expression recorded in `JdbcOraclePasswordHashService`, but its output has not been independently checked against the office CRIS database or the example stored value.
-
-No client-side or application-level password encryption was added. The production browser-to-backend connection must use TLS; the backend-to-RMS credential request uses plain HTTP as required by the RMS endpoint and is suitable only on the trusted CRIS network. Embedding a decryption secret in Angular would not provide confidentiality from browser users or injected scripts. The password remains only in the transient login form/request, is cleared from the form when validation completes, and is not placed in browser storage. The existing CRIS/RMS password verification is unchanged.
-
-The Angular login keeps the credentials, designation, and OTP controls in one card. The initial credentials and server-validated CAPTCHA remain visible after credential validation; every designation returned for the authenticated account by RMS is selectable. Selecting one calls the existing backend endpoint, and OTP verification remains a separate required backend operation before the authenticated session is created.
-
-After an available designation is selected, the backend sends one `GNRTOTP` request to RMS. Resends use the same `RTGNRTOTP` endpoint with `F_SRVCNAME=REGNRTOTP`; OTP verification uses `RTVRFYOTP`. RMS owns OTP creation, persistence, delivery, and expiry. The portal does not generate, store, retrieve, or send OTP values. The resend cooldown is one minute, enforced per user by the backend and displayed by Angular; requests during the cooldown receive HTTP `429` with `retryAfterSeconds`. The cooldown is held in application memory and is not coordinated across restarts or multiple backend instances.
-
-Credential validation uses `RMS_API_BASE_URL` (default `http://10.60.201.192:7101/RMS`) and the backend appends `/ATVLDTUSER`. OTP generation and verification use the separately configured `RMS_OTP_API_BASE_URL` (defaulting to `http://10.60.201.192:7101/RMS`); the backend appends `/RTGNRTOTP` or `/RTVRFYOTP` as appropriate. These internal HTTP endpoints must only be reachable on the trusted CRIS network. RMS API response bodies and entered OTP values are not logged; only the RMS `F_ERORNO` rejection message is returned to the login form.
-
-Backend authentication logs record CAPTCHA outcome, AEM lookup outcome, Oracle datasource product/current schema, eligibility rejection reason, password-comparison outcome, and session creation without logging identifiers, passwords, or hash values.
-
-DBA request emails resolve the footer `UserID`, Email ID, and Phone Number from the authenticated user's matching `TMS3T.AEM_USER` row (`AAVUSERID`, `AAVEMAILID`, and `AAVPHONENO`); they do not use session/request contact fields or the selected operating-division designation as the email user ID.
-City is optional in Global Customer, Handling Agent, Ownership Code, and customer registration/update forms. For Global Customer and Handling Agent DBA INSERT/UPDATE requests, an absent, blank, whitespace-only, or case-insensitive `null` city is rendered as the SQL `NULL` literal; populated city values are trimmed before the DBA email is generated.
-Old Global Customer and Handling Agent updates compare the submitted values with the current Oracle record and include only changed mapped fields in the emailed `SET` clause. The supported mapped fields are company name, address, city, pincode, division, PAN, and GSTIN; a request with no differences is rejected with `No changes detected for this record.` Zone, standalone state, email, and mobile have no writable column mapping in the legacy update SQL and are not included.
-
-The admin Delete Request page offers only **Global Code** and **Handling Agent Code**. Global Code verification uses `MEMGLBLCUST.MAVGLBLCUSTCODE`; Handling Agent Code verification uses `MEMGLBLHNDGAGNT.MAVHNDGAGNTCODE`. The page requires the verified company name to be confirmed before emailing the matching DELETE SQL to the DBA. The application does not execute these DELETE statements; the DBA reviews and executes them manually.
-
-The Verification screen includes Global Customer Code, GSTIN, Handling Agent Code, and Ownership Code searches. Handling Agent searches match the code or company name in `MEMGLBLHNDGAGNT`; Ownership searches match `MAVWGONOWNRSHIPCODE` or `MAVWGONOWNRSHIPDESC` in `MEMWGONOWNRSHIP` and return only those two fields. GSTIN lookup resolves associated agent codes from the handling-agent table's stored GSTIN column and returns distinct matches; it does not infer a code from the global customer record.
-
-The expected unauthenticated response from session verification is `401` with JSON. Successful login returns `200` and sets the servlet-container session cookie. Protected `/api/customers/**` requests require that session. Signup currently has a frontend form, but the backend does not define `/api/auth/register`.
-
-The Ownership registration page checks each requested ownership table independently before looking up the same four-character code in `MEMGLBLCUST`. Existing ownership rows are submitted as DBA email UPDATE requests; absent ownership rows can be submitted as INSERT requests only when the code exists in the global-customer table. Lookup failures and codes absent from both source tables block submission; the application does not directly write ownership rows.
-
-All frontend API services use the configured API base. Development uses `/api`; production uses `/FreightCodeApi/api`. The production frontend and backend share scheme, hostname, and port, so they are same-origin even though they have different context paths. Requests include credentials; WebLogic scopes the session cookie to the backend application context. No cross-origin proxy is required in production.
-
-Local route check:
+### Step 3: Verify
 
 ```powershell
 curl.exe -i "http://localhost:8080/api/auth/session"
 ```
 
-Expected with no session cookie: `401` and a Spring JSON response. Do not send real passwords or session cookies in shared logs or chats.
+Expected without a session: `401` with JSON.
 
-## Build both deployment WARs
+## 8. Build WAR Files
 
-From the repository root in PowerShell:
+### 8.1 Build both WARs (recommended)
 
 ```powershell
 .\build-war.ps1
 ```
 
-For an internal HTTP-only server without TLS (such as an isolated CRIS internal HTTP test host), build the frontend WAR with the `internal-http` Angular configuration (`requireHttpsForLogin: false`) and set `REQUIRE_HTTPS=false` in the backend WebLogic server environment (or activate `-Dspring.profiles.active=internal-http`). Keep the default `production` build (`requireHttpsForLogin: true`) and `REQUIRE_HTTPS=true` enabled for all internet-facing deployments. When placing WebLogic behind a TLS-terminating reverse proxy or load balancer, keep `REQUIRE_HTTPS=true` and set `TRUSTED_HTTPS_PROXY_ADDRESSES` to a comma-separated list of the proxy's immediate socket peer IP addresses (matching `request.getRemoteAddr()`) so `X-Forwarded-Proto: https` or `Forwarded: proto=https` headers are accepted only from trusted proxies:
+The script runs `npm ci`, builds Angular (`production` by default), packages and validates the frontend WAR, runs Maven package and tests, verifies the backend WAR, and copies the outputs to:
+
+```
+dist/deployment/FreightCodeWeb.war    # frontend
+dist/deployment/FreightCodeApi.war    # backend  (also at target/FreightCodeApi.war)
+```
+
+It exits non-zero if any build or validation step fails.
+
+### 8.2 WAR for the ONLINE (deployed) server
+
+1. Make sure the **Deployed Server** column of [section 6.2](#62-localtest-vs-deployed-server-toggles) is applied.
+2. Build with the default production configuration (HTTPS enforced):
+
+```powershell
+.\build-war.ps1
+```
+
+3. Keep `REQUIRE_HTTPS=true` on the server. Behind a TLS-terminating proxy or load balancer, also set `TRUSTED_HTTPS_PROXY_ADDRESSES`.
+
+### 8.3 WAR for the TEST server
+
+1. Apply the **Local / Test** column of [section 6.2](#62-localtest-vs-deployed-server-toggles).
+2. If the test host is internal and HTTP-only (no TLS), build with the `internal-http` Angular configuration:
 
 ```powershell
 .\build-war.ps1 -AngularConfiguration internal-http
 ```
 
-The script performs `npm ci`, builds Angular with the selected configuration (`production` by default), packages and checks the frontend WAR, runs the Maven backend package/tests, verifies the backend WAR contents, and copies both artifacts to:
+3. On the test server set `REQUIRE_HTTPS=false` (or start the backend with `-Dspring.profiles.active=internal-http`).
 
-```text
-dist/deployment/FreightCodeWeb.war
-dist/deployment/FreightCodeApi.war
-```
+> Never use `internal-http` / `REQUIRE_HTTPS=false` for internet-facing deployments.
 
-It stops with a nonzero exit code if a build or archive validation fails. The backend WAR is also generated at `target/FreightCodeApi.war`.
-
-Equivalent manual Windows commands:
+### 8.4 Manual build (without the script)
 
 ```powershell
 Set-Location .\angular-frontend
@@ -159,107 +263,100 @@ Set-Location ..
 .\mvnw.cmd clean package
 ```
 
-Use `build-war.ps1` to create both WARs and publish them together; the manual commands above only build the Angular bundle and backend WAR, not the frontend WAR.
+This builds only the Angular bundle and the backend WAR. It does **not** produce the frontend WAR; use `build-war.ps1` for that.
 
-## WebLogic deployment
+## 9. Deploy on WebLogic
 
-Deploy both WARs independently to the same Managed Server or cluster:
+Deploy the two WARs independently to the same Managed Server or cluster:
 
-1. Deploy `dist/deployment/FreightCodeApi.war`; confirm its effective context root is `/FreightCodeApi`.
-2. Deploy `dist/deployment/FreightCodeWeb.war`; confirm its effective context root is `/FreightCodeWeb`.
-3. Configure the Oracle and SMTP environment variables for the backend deployment/server.
-4. Confirm both deployments are **Active** and the frontend is served from the same origin as the backend.
+1. Deploy `dist/deployment/FreightCodeApi.war` and confirm context root `/FreightCodeApi`.
+2. Deploy `dist/deployment/FreightCodeWeb.war` and confirm context root `/FreightCodeWeb`.
+3. Set the Oracle and SMTP environment variables for the backend deployment/server.
+4. Confirm both deployments are **Active** and served from the same origin.
 
-The Angular production base href is `/FreightCodeWeb/`, and its production API base is `/FreightCodeApi/api`. The frontend WAR has its own `WEB-INF/weblogic.xml`; the backend context is set in `src/main/webapp/WEB-INF/weblogic.xml`. Do not set `server.servlet.context-path` to a competing value in Spring configuration.
+Notes:
+- Do not set `server.servlet.context-path` in Spring; the backend context is set in `src/main/webapp/WEB-INF/weblogic.xml`.
+- Angular uses hash URLs (e.g. `/FreightCodeWeb/#/login`), so no SPA rewrite rules are needed.
+- The frontend WAR maps `.wasm`, `.mjs`, `.traineddata`, `.webp` content types for OCR and images. If OCR fails after deployment, check that `/FreightCodeWeb/assets/...` files return successfully.
+- Recommended: configure `Cache-Control: public, max-age=86400` for `/FreightCodeWeb/assets/*.webp` (not `immutable`).
+- WebLogic JVM options (as needed): `-Dfile.encoding=UTF-8`, `-Duser.timezone=Asia/Kolkata`; on Linux add `-Djava.awt.headless=true`.
+- Session cookie: use HTTPS, `HttpOnly`, `Secure`, `SameSite=Lax`, scoped to `/FreightCodeApi`.
 
-OCR runs in the browser. The frontend WAR maps `.wasm`, `.mjs`, and `.traineddata` to the required content types, and the WAR build verifies the Tesseract.js and PDF.js runtime assets are included. When diagnosing deployed OCR, confirm those asset URLs under `/FreightCodeWeb/assets/` return successfully with the expected content types.
+## 10. How to Use the Application
 
-Frequently used raster UI assets are served as WebP and centrally listed in `angular-frontend/src/app/config/image-assets.ts`. An Angular app initializer preloads the CRIS logo and images for the active route; it does not fetch every page's large logo on every startup. The frontend descriptor maps `.webp` to `image/webp`, and the WAR build validates that mapping and the converted assets. Since WebLogic's static-resource response headers are configured outside this static WAR descriptor, configure WebLogic or the fronting web server to return a short-lived `Cache-Control: public, max-age=86400` for `/FreightCodeWeb/assets/*.webp`; do not mark these stable filenames `immutable`.
+1. Open `http://host:port/FreightCodeWeb/` (or `http://localhost:4200` locally).
+2. **Login**: enter User ID, password and division code, then solve the CAPTCHA.
+3. **Select designation** from the list returned by RMS.
+4. **Enter the OTP** delivered by RMS. Use *Resend* after the 1-minute cooldown if needed.
+5. You land on **Home**. Available menus depend on your designation:
+   - **Code Generation / Registration** (`SR-DCM`): register or update Global Customer, Handling Agent or Ownership codes. Upload documents (PAN etc.) to auto-fill via OCR. Submitting emails the SQL request to the DBA.
+   - **Verification** (`SR-DCM`): search by Global Customer Code, GSTIN, Handling Agent Code or Ownership Code.
+   - **Delete Request** (admin): choose Global Code or Handling Agent Code, verify and confirm the company name, then submit to the DBA.
+6. **Logout** from the menu. Sessions also end after 4 hours of inactivity, and logging out in one tab logs out the others.
 
-Angular uses hash URLs (for example `/FreightCodeWeb/#/login`, `/FreightCodeWeb/#/register`). The server only needs to serve the frontend context's `index.html`; it does not need SPA rewrite rules.
+## 11. API Reference
 
-### Production smoke checks
+All auth routes are under `/api/auth` (locally `http://localhost:8080`, deployed `/FreightCodeApi/api/auth`).
 
-Replace the address below with the deployed origin:
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/auth/captcha` | Session-bound CAPTCHA image |
+| POST | `/api/auth/validate-user` | Validate `userId`, `password`, `divisionCode`, `captchaInput` against RMS |
+| POST | `/api/auth/select-designation` | Confirm designation and request initial OTP |
+| POST | `/api/auth/resend-otp` | Resend OTP after cooldown |
+| POST | `/api/auth/verify-otp` | Verify OTP and create the authenticated session |
+| POST | `/api/auth/login` | Legacy login `{"userId","password","captchaInput"}` |
+| GET | `/api/auth/session` | Check session (`/api/auth/me` is an alias) |
+| POST | `/api/auth/logout` | Invalidate the current session |
+
+All `/api/customers/**` endpoints require an authenticated session. `/api/auth/register` is not implemented in the backend; the signup form exists only in the frontend.
+
+## 12. Authentication & Security
+
+- TLS is required between browser and backend in production. Angular refuses to send credentials unless the page and API URL are HTTPS (except the `internal-http` build).
+- Backend-to-RMS traffic uses plain HTTP; restrict it to the trusted CRIS network.
+- CAPTCHA answers are single-use and validated before RMS or database lookup.
+- OTPs are created, stored, delivered and expired by RMS; the portal never generates or stores them.
+- Legacy login accepts `AAVUSERID` or `AAVEMAILID` (case-insensitive) from `TMS3T.AEM_USER`. The account must satisfy: `AACUSERDELTFLAG='N'`, `AADRTRMNTDATE > SYSDATE`, `AADPSWDXPRYTIME > SYSDATE`, `AACEDSPFLAG='E'`. The password hash is computed by Oracle, not Java.
+- Never commit `.env` or real credentials. Keep `.env` in `.gitignore` and use `.env.example` as the template.
+
+## 13. Logging
+
+SLF4J + Logback, console output (captured by WebLogic's server log or `docker logs`).
+
+| Profile | App log level | Notes |
+|---|---|---|
+| `dev` | `DEBUG` | Hibernate SQL shapes and Spring MVC debug; bind values never logged |
+| `prod` | `INFO` | Web/security noise at `WARN` |
+
+- Passwords, OTPs, tokens, cookies, session IDs and Authorization values are masked. PAN, GSTIN, Aadhaar, mobile numbers and emails are masked or redacted.
+- Every request gets a safe `X-Request-Id` (MDC `requestId`) echoed in the response header.
+
+## 14. Smoke Tests
 
 ```powershell
+# Session check (expect 401 + JSON when not logged in)
 curl.exe -i "http://host:port/FreightCodeApi/api/auth/session"
-```
 
-Without a session, expect `401` with JSON. A WebLogic HTML `404` means the request is not reaching the Spring mapping; verify the backend WAR is active, the effective context root is `/FreightCodeApi`, and the URL is routed to the correct Managed Server.
-
-For an intentional login test, first request a CAPTCHA and retain the cookie; then solve the returned image and submit its answer with the credentials. Use a private trusted client with valid credentials and a cookie jar:
-
-```powershell
+# CAPTCHA (expect JSON with an image data URI and a session cookie)
 curl.exe -i -c .\session-cookies.txt "http://host:port/FreightCodeApi/api/auth/captcha"
-curl.exe -i -b .\session-cookies.txt -c .\session-cookies.txt -X POST "http://host:port/FreightCodeApi/api/auth/login" `
-  -H "Content-Type: application/json" `
-  --data-raw '{"userId":"YOUR_USER_ID","password":"YOUR_PASSWORD","captchaInput":"SOLVED_CAPTCHA"}'
-curl.exe -i -b .\session-cookies.txt "http://host:port/FreightCodeApi/api/auth/session"
-curl.exe -i -b .\session-cookies.txt -X POST "http://host:port/FreightCodeApi/api/auth/logout"
 ```
 
-The expected successful statuses are login `200`, session `200`, and logout `200`. Delete the local cookie file after testing; never share it. Do not run logout against another user's session.
+Delete `session-cookies.txt` after testing and never share it.
 
-## WebLogic compatibility and cookie settings
+## 15. Troubleshooting
 
-Spring Boot 2.7.12 uses Spring Framework 5.3, Java 8-compatible bytecode, and the `javax.servlet` API. The Maven WAR excludes embedded Tomcat and its Servlet/EL APIs; WebLogic must supply the servlet container and EL implementation. The source repository does not specify the production WebLogic version, so confirm the actual WebLogic release and supported JDK/Servlet specifications with the server administrator. This Spring Boot line requires a Servlet 3.1-compatible container; Jakarta-only servlet containers are not compatible without upgrading/migrating the application.
+| Problem | Fix |
+|---|---|
+| WebLogic HTML `404` on `/FreightCodeApi/...` | Backend WAR not active, wrong context root, or routed to the wrong Managed Server |
+| CAPTCHA returns `503` | Add `-Djava.awt.headless=true`, install `fontconfig` and a DejaVu font package, check the startup self-check log |
+| Login blocked on HTTP | Expected. Use HTTPS, or the `internal-http` build with `REQUIRE_HTTPS=false` for isolated internal hosts only |
+| `429` on OTP resend | Wait for `retryAfterSeconds` (1-minute cooldown) |
+| OCR not working after deployment | Verify `.wasm`, `.mjs`, `.traineddata` assets under `/FreightCodeWeb/assets/` return correct content types |
+| Garbled log characters | Run `chcp 65001`, set UTF-8 console encoding, and add `-Dfile.encoding=UTF-8` on the server |
+| Works locally, fails on server (or reverse) | Re-check the [local/deployed toggles](#62-localtest-vs-deployed-server-toggles) and rebuild the WAR |
+| Jakarta/`javax` errors | Spring Boot 2.7 needs a Servlet 3.1 (`javax.servlet`) container; Jakarta-only containers are unsupported |
 
-For readable Unicode logs on WebLogic, configure the WebLogic server JVM startup options with `-Dfile.encoding=UTF-8` and configure the Windows server console code page with `chcp 65001` when applicable. On PowerShell, set `[Console]::InputEncoding` and `[Console]::OutputEncoding` to `[System.Text.UTF8Encoding]::new()` before starting WebLogic. These are server/terminal settings and should not be added to the WAR or `weblogic.xml`; the application Logback console encoder uses UTF-8.
+---
 
-The WebLogic deployment uses the UTF-8 console appender, which WebLogic captures in its server log. No application log directory or filesystem permissions need to be configured. Timestamps use the server JVM's configured timezone; set `-Duser.timezone=Asia/Kolkata` in the server startup options only if the host should use IST.
-
-Session management remains container-backed. Deploying frontend and backend under distinct contexts on the same origin allows the browser to send the backend session cookie to `/FreightCodeApi` when API requests include credentials. For production, use HTTPS and confirm WebLogic's session-cookie `HttpOnly`, `Secure`, and `SameSite` settings match the organization's policy; do not force `Secure` cookies while serving over plain HTTP.
-
-### CAPTCHA deployment notes
-
-The backend renders CAPTCHA images with Java AWT in headless mode and tries the logical SansSerif, Dialog, and Monospaced fonts. On Linux WebLogic hosts, configure the server JVM with:
-
-```text
--Djava.awt.headless=true
-```
-
-Install `fontconfig` and an available font package, such as `dejavu-sans-fonts` on RPM-based distributions or `fonts-dejavu-core` on Debian-based distributions. Check the WebLogic startup log for the CAPTCHA AWT font-rendering self-check result.
-
-After deploying the backend WAR, open `https://host/FreightCodeApi/api/auth/captcha` directly or request it with `curl -i`. A successful response is JSON containing an `image` data URI and sets the session cookie. A rendering failure returns HTTP `503` with JSON `success: false` and a `message`; an HTML maintenance page or redirect means the request is not reaching the CAPTCHA controller.
-
-The CAPTCHA endpoint creates the HTTP session with `request.getSession(true)`. The repository's backend and frontend WebLogic descriptors do not override session-cookie settings. Keep the cookie scoped to `/FreightCodeApi` (the normal context path for the backend), and ensure the browser accepts it for the deployed HTTPS origin. `Secure` should be enabled for HTTPS, and `SameSite=Lax` is suitable when the frontend and backend are served from the same origin; do not configure `SameSite=None` without `Secure`.
-
-
-## Production-Grade Logging (SLF4J + Logback)
-
-The backend uses a production-ready SLF4J + Logback configuration with contextual MDC tracing, automated cross-layer AOP monitoring, and sensitive data masking.
-
-### Log File Locations
-
-| Environment | Default Log Directory | Configuration Override | Description |
-| :--- | :--- | :--- | :--- |
-| **Local Development** | Console | `dev` profile | Logs are written to the terminal. |
-| **Linux Server / WebLogic** | WebLogic server log | Server logging configuration | WebLogic captures application console output; no application log directory is needed. |
-| **Docker Container** | Container console | Container logging configuration | Standard console output is accessible via `docker logs <container_id>`. |
-
-### Appenders and Rolling Policy
-
-1. **Console Appender (`CONSOLE`):**
-   - Output includes timestamp, level, thread, request ID, logger/class, message, and full exception stack traces.
-   - Output includes timestamp, level, thread, request ID, logger/class, message, and full exception stack traces in all profiles. WebLogic and container platforms capture this console output in their configured server logs.
-
-### Profiles and SQL Logging
-
-- **`dev` Profile:**
-  - Application logger: `DEBUG`
-  - Hibernate 5 SQL query shapes: `DEBUG` (`org.hibernate.SQL=DEBUG`)
-  - Hibernate prepared statement bind values are never logged.
-  - Spring MVC and Web: `DEBUG`
-- **`prod` Profile:**
-  - Application logger: `INFO`
-  - Hibernate 5 SQL query shapes: `DEBUG` (enables seeing query execution without exposing parameter values)
-  - Prepared statement bind values are never logged.
-  - Web & Security noise: `WARN`
-
-### Security and Masking
-
-- **Sensitive credentials:** Passwords, OTPs, tokens, cookies, session identifiers, and Authorization values are masked. Incoming `X-Request-Id` values are restricted to safe characters and length.
-- **Personally Identifiable Information (PII):** Emails and labeled personal/business fields are redacted; PAN, GSTIN, Aadhaar, and Indian mobile numbers are masked. Collection and map contents are summarized by count.
-- **Multipart files:** File contents, streams, and original filenames are not logged; only file size and content type are included.
-- **Request Tracing:** Every HTTP request is assigned or validated as a safe request ID in MDC (`requestId`) and echoed back in the `X-Request-Id` response header. The ID is retained across controller/service/repository calls.
+*Internal CRIS / Indian Railways project. Do not commit credentials or share internal endpoints publicly.*
