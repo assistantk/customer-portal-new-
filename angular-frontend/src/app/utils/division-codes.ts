@@ -29,6 +29,7 @@ export const RAILWAY_DIVISIONS: DivisionInfo[] = [
   { code: 'KUR', name: 'Khurda Road', zone: 'East Coast Railway (ECOR)' },
   { code: 'SBP', name: 'Sambalpur', zone: 'East Coast Railway (ECOR)' },
   { code: 'RGDA', name: 'Rayagada', zone: 'East Coast Railway (ECOR)' },
+  { code: 'WAT', name: 'Waltair', zone: 'East Coast Railway (ECOR)' },
 
   // Northern Railway (NR)
   { code: 'DLI', name: 'Delhi', zone: 'Northern Railway (NR)' },
@@ -36,6 +37,7 @@ export const RAILWAY_DIVISIONS: DivisionInfo[] = [
   { code: 'FZR', name: 'Firozpur', zone: 'Northern Railway (NR)' },
   { code: 'LKO', name: 'Lucknow (NR)', zone: 'Northern Railway (NR)' },
   { code: 'MB', name: 'Moradabad', zone: 'Northern Railway (NR)' },
+  { code: 'JAT', name: 'Jammu', zone: 'Northern Railway (NR)' },
   { code: 'TKD', name: 'Tughlakabad / Delhi Area', zone: 'Northern Railway (NR)' },
 
   // North Central Railway (NCR)
@@ -112,6 +114,23 @@ export const RAILWAY_DIVISIONS: DivisionInfo[] = [
   // Metro Railway Kolkata (MRK)
   { code: 'KMR', name: 'Kolkata Metro', zone: 'Metro Railway Kolkata (MRK)' },
 
+  // Konkan Railway (KRCL)
+  { code: 'KAWR', name: 'Karwar', zone: 'Konkan Railway (KRCL)' },
+  { code: 'RN', name: 'Ratnagiri', zone: 'Konkan Railway (KRCL)' },
+
+  // Dedicated Freight Corridor (DFCR)
+  { code: 'EDFC', name: 'Eastern Dedicated Freight Corridor', zone: 'Dedicated Freight Corridor (DFCR)' },
+  { code: 'WDFC', name: 'Western Dedicated Freight Corridor', zone: 'Dedicated Freight Corridor (DFCR)' },
+
+  // Port Trust Railways
+  { code: 'HOM', name: 'Chennai Harbour', zone: 'Chennai Port Trust Railway (CP)' },
+  { code: 'C', name: 'Kidderpore Docks', zone: 'Kolkata Port Trust Railway (CPT)' },
+
+  // Neighbouring-country railways (present in the RBS zone list)
+  { code: 'BAN', name: 'Bangladesh', zone: 'Bangladesh Railway (BR)' },
+  { code: 'NEP', name: 'Nepal', zone: 'Nepal Railway (NPLR)' },
+  { code: 'LHR', name: 'Lahore', zone: 'Pakistan Railway (PR)' },
+
   // Headquarter / CRIS
   { code: 'HQ', name: 'Railway Headquarter', zone: 'Indian Railways' },
   { code: 'CRIS', name: 'CRIS Office', zone: 'CRIS' }
@@ -121,21 +140,28 @@ export const DIVISIONS_BY_ZONE: Record<string, string[]> = {
   'Central Railway (CR)': ['Mumbai (CSTM)', 'Bhusawal (BSL)', 'Nagpur (NGP)', 'Pune (PUNE)', 'Solapur (SUR)'],
   'Eastern Railway (ER)': ['Howrah (HWH)', 'Sealdah (SDAH)', 'Asansol (ASN)', 'Malda (MLDT)'],
   'East Central Railway (ECR)': ['Danapur (DNR)', 'Dhanbad (DHN)', 'Pt. Deen Dayal Upadhyaya (DDU)', 'Samastipur (SPJ)', 'Sonpur (SEE)'],
-  'East Coast Railway (ECOR)': ['Khurda Road (KUR)', 'Sambalpur (SBP)', 'Rayagada (RGDA)'],
-  'Northern Railway (NR)': ['Delhi (DLI)', 'Ambala (UMB)', 'Firozpur (FZR)', 'Lucknow (LKO)', 'Moradabad (MB)'],
+  'East Coast Railway (ECOR)': ['Khurda Road (KUR)', 'Sambalpur (SBP)', 'Rayagada (RGDA)', 'Waltair (WAT)'],
+  'Northern Railway (NR)': ['Delhi (DLI)', 'Ambala (UMB)', 'Firozpur (FZR)', 'Jammu (JAT)', 'Lucknow (LKO)', 'Moradabad (MB)'],
   'North Central Railway (NCR)': ['Prayagraj (PRYJ)', 'Agra (AGC)', 'Jhansi (JHS)'],
   'North Eastern Railway (NER)': ['Izzatnagar (IZN)', 'Lucknow (LJN)', 'Varanasi (BSB)'],
   'Northeast Frontier Railway (NFR)': ['Alipurduar (APDJ)', 'Katihar (KIR)', 'Lumding (LMG)', 'Rangiya (RNY)', 'Tinsukia (TSK)'],
   'North Western Railway (NWR)': ['Jaipur (JP)', 'Ajmer (AII)', 'Bikaner (BKN)', 'Jodhpur (JU)'],
   'Southern Railway (SR)': ['Chennai (MAS)', 'Madurai (MDU)', 'Palakkad (PGT)', 'Salem (SA)', 'Tiruchchirapalli (TPJ)', 'Thiruvananthapuram (TVC)'],
   'South Central Railway (SCR)': ['Secunderabad (SC)', 'Hyderabad (HYB)', 'Guntakal (GTL)', 'Guntur (GNT)', 'Vijayawada (BZA)', 'Nanded (NED)'],
-  'South Coast Railway (SCoR)': ['Visakhapatnam (VSKP)'],
+  'South Coast Railway (SCoR)': ['Visakhapatnam (VSKP)', 'Guntakal (GTL)', 'Guntur (GNT)', 'Vijayawada (BZA)'],
   'South Eastern Railway (SER)': ['Adra (ADRA)', 'Chakradharpur (CKP)', 'Kharagpur (KGP)', 'Ranchi (RNC)'],
   'South East Central Railway (SECR)': ['Bilaspur (BSP)', 'Nagpur (NAG)', 'Raipur (R)'],
   'South Western Railway (SWR)': ['Hubballi (UBL)', 'Bengaluru (SBC)', 'Mysuru (MYS)'],
   'Western Railway (WR)': ['Mumbai Central (BCT)', 'Vadodara (BRC)', 'Ahmedabad (ADI)', 'Rajkot (RJT)', 'Bhavnagar (BVP)', 'Ratlam (RTM)'],
   'West Central Railway (WCR)': ['Jabalpur (JBP)', 'Bhopal (BPL)', 'Kota (KOTA)'],
-  'Metro Railway Kolkata (MRK)': ['Kolkata Metro (KMR)']
+  'Metro Railway Kolkata (MRK)': ['Kolkata Metro (KMR)'],
+  'Konkan Railway (KRCL)': ['Karwar (KAWR)', 'Ratnagiri (RN)'],
+  'Dedicated Freight Corridor (DFCR)': ['Eastern Dedicated Freight Corridor (EDFC)', 'Western Dedicated Freight Corridor (WDFC)'],
+  'Chennai Port Trust Railway (CP)': ['Chennai Harbour (HOM)'],
+  'Kolkata Port Trust Railway (CPT)': ['Kidderpore Docks (C)'],
+  'Bangladesh Railway (BR)': ['Bangladesh (BAN)'],
+  'Nepal Railway (NPLR)': ['Nepal (NEP)'],
+  'Pakistan Railway (PR)': ['Lahore (LHR)']
 };
 
 export { DIVISIONS_BY_ZONE as divisionsByZone };

@@ -26,9 +26,9 @@ public final class DivisionCodeValidator {
         // East Central Railway
         set.add("DNR"); set.add("DHN"); set.add("DDU"); set.add("SPJ"); set.add("SEE");
         // East Coast Railway
-        set.add("KUR"); set.add("SBP"); set.add("RGDA");
+        set.add("KUR"); set.add("SBP"); set.add("RGDA"); set.add("WAT");
         // Northern Railway
-        set.add("DLI"); set.add("UMB"); set.add("FZR"); set.add("LKO"); set.add("MB"); set.add("TKD");
+        set.add("DLI"); set.add("UMB"); set.add("FZR"); set.add("JAT"); set.add("LKO"); set.add("MB"); set.add("TKD");
         // North Central Railway
         set.add("PRYJ"); set.add("AGC"); set.add("JHS");
         // North Eastern Railway
@@ -55,6 +55,14 @@ public final class DivisionCodeValidator {
         set.add("JBP"); set.add("BPL"); set.add("KOTA");
         // Metro Railway Kolkata
         set.add("KMR");
+        // Konkan Railway
+        set.add("KAWR"); set.add("RN");
+        // Dedicated Freight Corridor
+        set.add("EDFC"); set.add("WDFC");
+        // Port Trust Railways (Chennai, Kolkata)
+        set.add("HOM"); set.add("C");
+        // Neighbouring-country railways (Bangladesh, Nepal, Pakistan)
+        set.add("BAN"); set.add("NEP"); set.add("LHR");
         // Common administrative codes
         set.add("HQ"); set.add("CRIS");
 
