@@ -7,6 +7,8 @@ const SESSION_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 const SESSION_CHECK_INTERVAL_MS = 10 * 1000;
 const SESSION_CHANNEL_NAME = 'customer-portal-session';
 const SESSION_STORAGE_EVENT_KEY = 'customer-portal.session-event';
+const OPEN_TABS_KEY = 'customer-portal.open-tabs';
+const TAB_ID_KEY = 'customer-portal.tab-id';
 
 type SessionMessage =
   | { type: 'activity'; timestamp: number }
@@ -28,6 +30,7 @@ export class SessionLifecycleService implements OnDestroy {
 
   private readonly activityListener: EventListener = () => this.recordActivity();
   private readonly visibilityListener: EventListener = () => this.handleVisibilityChange();
+  private readonly pageHideListener = (event: PageTransitionEvent) => this.handlePageHide(event);
   private readonly storageListener = (event: StorageEvent) => this.handleStorageEvent(event);
   private readonly channelListener = (event: MessageEvent<SessionMessage>) => this.handleSessionMessage(event.data);
 
@@ -100,6 +103,8 @@ export class SessionLifecycleService implements OnDestroy {
     document.addEventListener('touchstart', this.activityListener, { passive: true });
     document.addEventListener('touchmove', this.activityListener, { passive: true });
     document.addEventListener('visibilitychange', this.visibilityListener);
+    window.addEventListener('pagehide', this.pageHideListener);
+    this.registerOpenTab();
   }
 
   private removeSessionListeners(): void {
@@ -111,6 +116,60 @@ export class SessionLifecycleService implements OnDestroy {
     document.removeEventListener('touchmove', this.activityListener);
     document.removeEventListener('visibilitychange', this.visibilityListener);
     window.removeEventListener('storage', this.storageListener);
+    window.removeEventListener('pagehide', this.pageHideListener);
+    this.unregisterOpenTab();
+  }
+
+  // Window/tab close: ask the server to log out. Skipped while another tab of this app is still open.
+  private handlePageHide(event: PageTransitionEvent): void {
+    if (!this.authenticated || this.logoutStarted || event.persisted) {
+      return;
+    }
+    const othersOpen = this.unregisterOpenTab();
+    if (!othersOpen) {
+      this.authService.notifyWindowClosing();
+    }
+  }
+
+  private tabId(): string {
+    let id = sessionStorage.getItem(TAB_ID_KEY);
+    if (!id) {
+      id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      sessionStorage.setItem(TAB_ID_KEY, id);
+    }
+    return id;
+  }
+
+  private readOpenTabs(): string[] {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(OPEN_TABS_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  private registerOpenTab(): void {
+    try {
+      const id = this.tabId();
+      const tabs = this.readOpenTabs();
+      if (!tabs.includes(id)) {
+        tabs.push(id);
+      }
+      localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(tabs));
+    } catch (_) {}
+  }
+
+  // Returns true when another tab of the app is still open.
+  private unregisterOpenTab(): boolean {
+    try {
+      const id = this.tabId();
+      const tabs = this.readOpenTabs().filter((x) => x !== id);
+      localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(tabs));
+      return tabs.length > 0;
+    } catch (_) {
+      return false;
+    }
   }
 
   // Asks the server regularly whether this session is still valid, so that an idle screen

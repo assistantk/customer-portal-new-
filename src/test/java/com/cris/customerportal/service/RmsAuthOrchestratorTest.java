@@ -8,6 +8,7 @@ import com.cris.customerportal.dto.RmsOtpVerifyRequest;
 import com.cris.customerportal.dto.RmsSessionMaintenanceRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentCaptor.forClass;
@@ -47,8 +48,14 @@ class RmsAuthOrchestratorTest {
     }
 
     @Test
-    void logoutAllSessionsRunsBeforeLoginAndLoginSkippedOnFailure() {
+    void loginRunsBeforeLogoutAllAndLogoutFailureStillCallsLogin() {
         RmsApiClient client = mock(RmsApiClient.class);
+        RmsApiResponse accepted = new RmsApiResponse();
+        accepted.setErrorNo("0");
+        accepted.setUserId("SREEJU");
+        accepted.setSrvcName("ATVLDTUSER");
+        accepted.setRoleId("SR-DCM");
+        when(client.validateUser(any(RmsLoginRequest.class))).thenReturn(accepted);
         RmsApiResponse failed = new RmsApiResponse();
         failed.setStatus("E");
         failed.setErrorNo("99");
@@ -56,7 +63,9 @@ class RmsAuthOrchestratorTest {
         RmsAuthOrchestrator o = new RmsAuthOrchestrator(client, "FreightCodeGenerator", "1.1.1.1");
         assertThrows(RmsApiException.class,
                 () -> o.validateCredentials("SREEJU", "x", "TKD", "10.0.0.5", "S1"));
-        verify(client, never()).validateUser(any(RmsLoginRequest.class));
+        InOrder order = inOrder(client);
+        order.verify(client).validateUser(any(RmsLoginRequest.class));
+        order.verify(client).terminateAllSessions(any(RmsSessionMaintenanceRequest.class));
     }
 
     @BeforeEach
@@ -101,13 +110,14 @@ class RmsAuthOrchestratorTest {
         assertEquals("202", ctx.getLoginRequest().getF_SESNNUMB());
         assertEquals("192.168.1.100", ctx.getLoginRequest().getF_CLNTID());
 
-        verify(mockClient).terminateAllSessions(argThat(req ->
-                "SREEJU".equals(req.getF_USERID())
-                        && TEST_CLIENT_ID.equals(req.getF_CLNTID())));
-        verify(mockClient).validateUser(argThat(req ->
+        InOrder order = inOrder(mockClient);
+        order.verify(mockClient).validateUser(argThat((RmsLoginRequest req) ->
                 "SREEJU".equals(req.getF_USERID())
                         && TEST_CLIENT_ID.equals(req.getF_CLNTID())
                         && HTTP_SESSION_ID.equals(req.getF_SESNNUMB())));
+        order.verify(mockClient).terminateAllSessions(argThat((RmsSessionMaintenanceRequest req) ->
+                "SREEJU".equals(req.getF_USERID())
+                        && "FRT_CODE".equals(req.getF_CLNTID())));
         verifyNoMoreInteractions(mockClient);
     }
 

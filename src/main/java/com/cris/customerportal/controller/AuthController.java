@@ -26,6 +26,9 @@ import java.util.HashMap;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.Map;
 
@@ -45,6 +48,14 @@ public class AuthController {
     public static final String AUTH_SESSION_KEY = "AUTHENTICATED_USER";
     public static final String RMS_SESSION_CONTEXT_KEY = "RMS_AUTH_CONTEXT";
     public static final String RMS_LOGOUT_CONTEXT_KEY = "RMS_LOGOUT_CONTEXT";
+    /** Set when the browser window reports it is closing; any later request from the session clears it. */
+    public static final String CLOSE_PENDING_KEY = "CLOSE_PENDING_AT";
+    private static final long CLOSE_GRACE_MS = 20_000L;
+    private final ScheduledExecutorService closeScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "window-close-logout");
+        t.setDaemon(true);
+        return t;
+    });
     private static final int AUTHENTICATED_SESSION_TIMEOUT_SECONDS = 4 * 60 * 60;
 
     private final CaptchaService captchaService;
@@ -529,10 +540,19 @@ public class AuthController {
         session.invalidate();
 
         if (logoutReq != null && rmsAuthOrchestrator != null) {
+            String clientIp = extractClientIp(request);
+            // Close all RMS login rows for this user (only for the latest, non-superseded session).
+            boolean allEnded = endAllRmsSessions(logoutReq, clientIp);
             try {
-                String clientIp = extractClientIp(request);
                 rmsAuthOrchestrator.logout(logoutReq, clientIp);
             } catch (RmsApiException ex) {
+                if (allEnded) {
+                    LOGGER.warn("ATUSERLGOT rejected after ATSESNMNTC succeeded: {}", ex.getMessage());
+                    Map<String, Object> okBody = new HashMap<>();
+                    okBody.put("success", true);
+                    okBody.put("message", "Logged out successfully.");
+                    return ResponseEntity.ok(okBody);
+                }
                 LOGGER.error("RMS logout failed: {}", ex.getMessage());
                 Map<String, Object> body = new HashMap<>();
                 body.put("success", false);
@@ -553,6 +573,59 @@ public class AuthController {
         return ResponseEntity.ok(body);
     }
 
+    /**
+     * Called via navigator.sendBeacon when the browser window/tab is closing. A reload or another
+     * request from the same session within the grace period cancels the logout.
+     */
+    @PostMapping("/close-notice")
+    public ResponseEntity<Void> closeNotice(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null && session.getAttribute(AUTH_SESSION_KEY) != null) {
+            final Long marker = System.currentTimeMillis();
+            session.setAttribute(CLOSE_PENDING_KEY, marker);
+            final String clientIp = extractClientIp(request);
+            closeScheduler.schedule(() -> finishCloseLogout(session, marker, clientIp),
+                    CLOSE_GRACE_MS, TimeUnit.MILLISECONDS);
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private void finishCloseLogout(HttpSession session, Long marker, String clientIp) {
+        try {
+            if (!marker.equals(session.getAttribute(CLOSE_PENDING_KEY))) {
+                return; // session was used again (reload / other tab): keep it
+            }
+            RmsLoginRequest logoutReq = activeSessions.isSuperseded(session)
+                    ? null
+                    : (RmsLoginRequest) session.getAttribute(RMS_LOGOUT_CONTEXT_KEY);
+            session.invalidate();
+            if (logoutReq != null && rmsAuthOrchestrator != null) {
+                endAllRmsSessions(logoutReq, clientIp);
+                try {
+                    rmsAuthOrchestrator.logout(logoutReq, clientIp);
+                } catch (Exception ignored) {
+                    // ATSESNMNTC above already closed the RMS sessions
+                }
+                LOGGER.info("Session closed after browser window was closed");
+            }
+        } catch (IllegalStateException alreadyInvalidated) {
+            // session already logged out or expired
+        } catch (Exception ex) {
+            LOGGER.error("Logout after window close failed: {}", ex.getMessage());
+        }
+    }
+
+    private boolean endAllRmsSessions(RmsLoginRequest logoutReq, String clientIp) {
+        try {
+            String clientId = (logoutReq.getF_CLNTID() != null && !logoutReq.getF_CLNTID().trim().isEmpty())
+                    ? logoutReq.getF_CLNTID() : clientIp;
+            return rmsAuthOrchestrator.logoutAllSessions(logoutReq.getF_USERID(), clientId);
+        } catch (Exception ex) {
+            LOGGER.error("RMS logout-all (ATSESNMNTC) failed: {}", ex.getMessage());
+            return false;
+        }
+    }
+
     @GetMapping({ "/session", "/me" })
     public ResponseEntity<?> checkSession(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
@@ -568,6 +641,7 @@ public class AuthController {
         if (session != null) {
             AuthUserDto user = (AuthUserDto) session.getAttribute(AUTH_SESSION_KEY);
             if (user != null) {
+                session.removeAttribute(CLOSE_PENDING_KEY);
                 Map<String, Object> body = new HashMap<>();
                 body.put("success", true);
                 body.put("authenticated", true);

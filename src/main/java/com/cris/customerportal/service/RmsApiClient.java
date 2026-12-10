@@ -207,9 +207,12 @@ public class RmsApiClient {
     public RmsApiResponse terminateAllSessions(RmsSessionMaintenanceRequest request) {
         LOGGER.info("Dispatching ATSESNMNTC session termination request");
         try {
+            LOGGER.info("ATSESNMNTC -> url={} user={} clientId={} flag={}",
+                    sessionMaintenanceUrl, request.getF_USERID(), request.getF_CLNTID(), request.getF_AJSTFLAG());
             ResponseEntity<String> response =
                     restTemplate.postForEntity(sessionMaintenanceUrl, request, String.class);
             String rawJson = response.getBody();
+            LOGGER.info("ATSESNMNTC <- {}", rawJson);
             if (rawJson == null || rawJson.trim().isEmpty()) {
                 LOGGER.error("Empty response received from ATSESNMNTC");
                 throw new RmsApiException("Empty response received from RMS session maintenance service.");
