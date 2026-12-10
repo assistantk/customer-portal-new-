@@ -31,6 +31,9 @@ import java.util.concurrent.ConcurrentMap;
 @Service
 public class RmsAuthOrchestrator {
 
+    @Value("${rms.api.session-maintenance-client-id:FRT_CODE}")
+    private String sessionMaintenanceClientId = "FRT_CODE";
+
     private static final Logger LOGGER = LoggerFactory.getLogger(RmsAuthOrchestrator.class);
 
     public static final int OTP_RESEND_COOLDOWN_SECONDS = 60;
@@ -90,6 +93,8 @@ public class RmsAuthOrchestrator {
         if (sessionId == null || sessionId.trim().isEmpty()) {
             throw new IllegalArgumentException("HTTP session ID is required for RMS credential validation.");
         }
+    
+
 
         String normalizedUserId = (userId != null) ? userId.trim().toUpperCase(Locale.ROOT) : "";
         String effectiveClientId = (clientId != null && !clientId.trim().isEmpty())
@@ -100,7 +105,7 @@ public class RmsAuthOrchestrator {
         // Pre-Login Step A: Terminate all prior active sessions via ATSESNMNTC
         // ─────────────────────────────────────────────────────────────
         LOGGER.info("Pre-login: Terminating prior active sessions for user via ATSESNMNTC");
-        RmsSessionMaintenanceRequest termReq = new RmsSessionMaintenanceRequest(normalizedUserId, effectiveClientId);
+        RmsSessionMaintenanceRequest termReq = new RmsSessionMaintenanceRequest(normalizedUserId, sessionMaintenanceClientId);
         RmsApiResponse termResponse = rmsApiClient.terminateAllSessions(termReq);
 
         if (termResponse == null) {
@@ -131,7 +136,7 @@ public class RmsAuthOrchestrator {
         req.setF_PSWD(password);
         req.setF_LOCN(divisionCode != null ? divisionCode.trim().toUpperCase(Locale.ROOT) : "");
         req.setF_APLYDATE(applyDate);
-        req.setF_ENTYSRVC("FRT_CODE");
+        req.setF_ENTYSRVC(sessionMaintenanceClientId);
         req.setF_CLNTID(effectiveClientId);
         req.setF_SESNNUMB(sessionId.trim());
 
@@ -393,6 +398,26 @@ public class RmsAuthOrchestrator {
     // ─────────────────────────────────────────────────
     // Test helper accessors (package-private)
     // ─────────────────────────────────────────────────
+
+    /**
+     * Ends every RMS session of the user via ATSESNMNTC (LOGOUT_ALL_SESN), so the RMS login table is closed too.
+     *
+     * @return true when RMS confirmed the termination
+     */
+    public boolean logoutAllSessions(String userId, String clientId) {
+        String normalizedUserId = userId != null ? userId.trim().toUpperCase(Locale.ROOT) : "";
+        if (normalizedUserId.isEmpty()) {
+            return false;
+        }
+        String effectiveClientId = (clientId != null && !clientId.trim().isEmpty())
+                ? clientId.trim()
+                : (configuredClientId != null ? configuredClientId : "1.1.1.1");
+        RmsApiResponse response = rmsApiClient.terminateAllSessions(
+        new RmsSessionMaintenanceRequest(normalizedUserId, sessionMaintenanceClientId));
+        boolean ok = response != null && response.isSessionTerminationSuccessful();
+        LOGGER.info("Logout-all ATSESNMNTC result: success={}", ok);
+        return ok;
+    }
 
     public void logout(RmsLoginRequest request, String clientIp) {
         if (request == null) {

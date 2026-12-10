@@ -315,6 +315,15 @@ export class AuthService {
     );
   }
 
+  // Tells the server the window is closing (server logs out unless the page is reloaded within a few seconds).
+  notifyWindowClosing(): void {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        navigator.sendBeacon(`${this.API}/close-notice`, new Blob([], { type: 'text/plain' }));
+      }
+    } catch (_) {}
+  }
+
   checkSession(): Observable<AuthResponse> {
     return this.http.get<AuthResponse>(`${this.API}/session`, { withCredentials: true }).pipe(
       tap((res) => {

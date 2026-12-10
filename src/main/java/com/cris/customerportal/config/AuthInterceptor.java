@@ -46,6 +46,8 @@ public class AuthInterceptor implements HandlerInterceptor {
             return false;
         }
 
+        session.removeAttribute(AuthController.CLOSE_PENDING_KEY);
+
         String requestUri = request.getRequestURI();
         if (isCodeGenerationOrVerificationRequest(requestUri) && !hasSrDcmDesignation(user)) {
             writeForbidden(response,

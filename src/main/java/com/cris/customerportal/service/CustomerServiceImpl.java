@@ -521,7 +521,7 @@ public class CustomerServiceImpl implements CustomerService {
     for (com.cris.customerportal.dto.GlobalAgentResponse r : responses) {
      List<com.cris.customerportal.dto.PanGstinRecord> details = fetchGstinDetails(
          conn, "MEMGLBLHNDGAGNTDTLS", "MAVHNDGAGNTCODE", r.getCode(),
-         "MAVHNDGAGNTADDRTEXT", "MAVHNDAGNTCITYNAME");
+         "MAVHNDGAGNTADDRTEXT", "MAVHNDGAGNTCITYNAME");
      r.setGstins(details);
      r.setGstinNumbers(details.isEmpty() ? null : details.stream()
          .map(com.cris.customerportal.dto.PanGstinRecord::getGstin)
@@ -1948,7 +1948,7 @@ public class CustomerServiceImpl implements CustomerService {
      }
      List<com.cris.customerportal.dto.PanGstinRecord> details = fetchGstinDetails(
          conn, "MEMGLBLHNDGAGNTDTLS", "MAVHNDGAGNTCODE", response.getCode(),
-         "MAVHNDGAGNTADDRTEXT", "MAVHNDAGNTCITYNAME");
+         "MAVHNDGAGNTADDRTEXT", "MAVHNDGAGNTCITYNAME");
      response.setGstins(details);
      response.setGstinNumbers(details.isEmpty() ? null : details.stream()
          .map(com.cris.customerportal.dto.PanGstinRecord::getGstin)

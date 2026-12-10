@@ -103,7 +103,7 @@ class RmsAuthOrchestratorTest {
 
         verify(mockClient).terminateAllSessions(argThat(req ->
                 "SREEJU".equals(req.getF_USERID())
-                        && TEST_CLIENT_ID.equals(req.getF_CLNTID())));
+                        && "FRT_CODE".equals(req.getF_CLNTID())));
         verify(mockClient).validateUser(argThat(req ->
                 "SREEJU".equals(req.getF_USERID())
                         && TEST_CLIENT_ID.equals(req.getF_CLNTID())

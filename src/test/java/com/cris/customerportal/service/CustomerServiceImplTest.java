@@ -206,6 +206,7 @@ class CustomerServiceImplTest {
         verify(connection)
                 .prepareStatement(argThat(sql -> sql.contains("FROM MEMGLBLHNDGAGNTDTLS WHERE MAVHNDGAGNTCODE = ?")
                         && sql.contains("MAVHNDGAGNTADDRTEXT AS REGISTERED_ADDRESS")
+                        && sql.contains("MAVHNDGAGNTCITYNAME AS CITY")
                         && sql.contains("MADIMPLDATE")
                         && sql.contains("MADDATEEFCTFROM")
                         && sql.contains("MADDATEEFCTTO")));

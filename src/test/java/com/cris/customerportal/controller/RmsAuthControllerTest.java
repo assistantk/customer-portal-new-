@@ -24,6 +24,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class RmsAuthControllerTest {
@@ -480,12 +483,31 @@ class RmsAuthControllerTest {
     }
 
     @Test
+void logout_whenAtvLogoutRejectedButLogoutAllSucceeded_returnsOk() {
+    com.cris.customerportal.dto.RmsLoginRequest logoutReq = new com.cris.customerportal.dto.RmsLoginRequest();
+    logoutReq.setF_USERID("SREEJU");
+    when(session.getAttribute(AuthController.AUTH_SESSION_KEY))
+            .thenReturn(new AuthUserDto("SREEJU", "SREEJU KRISHNAN", "SR-DCM", "Y"));
+    when(session.getAttribute(AuthController.RMS_LOGOUT_CONTEXT_KEY)).thenReturn(logoutReq);
+    when(orchestrator.logoutAllSessions(anyString(), anyString())).thenReturn(true);
+    doThrow(new RmsApiException("RMS logout rejected by host"))
+            .when(orchestrator).logout(eq(logoutReq), anyString());
+
+    ResponseEntity<?> response = controller.logout(request);
+
+    assertEquals(HttpStatus.OK, response.getStatusCode());
+    verify(orchestrator).logoutAllSessions(eq("SREEJU"), anyString());
+    verify(session).invalidate();
+}
+
+    @Test
     void logout_whenRmsOrchestratorFails_stillInvalidatesSessionAndReturnsBadGateway() {
         com.cris.customerportal.dto.RmsLoginRequest logoutReq = new com.cris.customerportal.dto.RmsLoginRequest();
         logoutReq.setF_USERID("SREEJU");
         when(session.getAttribute(AuthController.AUTH_SESSION_KEY))
                 .thenReturn(new AuthUserDto("SREEJU", "SREEJU KRISHNAN", "SR-DCM", "Y"));
         when(session.getAttribute(AuthController.RMS_LOGOUT_CONTEXT_KEY)).thenReturn(logoutReq);
+        doReturn(false).when(orchestrator).logoutAllSessions(anyString(), anyString());
         doThrow(new RmsApiException("RMS logout rejected by host"))
                 .when(orchestrator).logout(eq(logoutReq), anyString());
 
