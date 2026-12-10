@@ -75,7 +75,7 @@ public class RmsAuthOrchestrator {
     // ─────────────────────────────────────────────────
 
     /**
-     * Validates the user's credentials via ATVLDTUSER after pre-login session termination via ATSESNMNTC.
+     * Validates the user's credentials via ATVLDTUSER before terminating all RMS sessions via ATSESNMNTC.
      *
      * @param userId       User-entered User ID
      * @param password     Plain-text password
@@ -102,32 +102,7 @@ public class RmsAuthOrchestrator {
                 : (configuredClientId != null ? configuredClientId : "1.1.1.1");
 
         // ─────────────────────────────────────────────────────────────
-        // Pre-Login Step A: Terminate all prior active sessions via ATSESNMNTC
-        // ─────────────────────────────────────────────────────────────
-        LOGGER.info("Pre-login: Terminating prior active sessions for user via ATSESNMNTC");
-        RmsSessionMaintenanceRequest termReq = new RmsSessionMaintenanceRequest(normalizedUserId, sessionMaintenanceClientId);
-        RmsApiResponse termResponse = rmsApiClient.terminateAllSessions(termReq);
-
-        if (termResponse == null) {
-            throw new RmsApiException("RMS session termination service returned no response.");
-        }
-
-        if (!termResponse.isSessionTerminationSuccessful()) {
-            LOGGER.warn("Pre-login ATSESNMNTC session termination rejected for user: status={} errorNo={}",
-                    termResponse.getStatus(), termResponse.getErrorNo());
-            String termError = termResponse.getMessage();
-            if (termError == null || termError.trim().isEmpty()) {
-                termError = termResponse.getErrorNo();
-            }
-            if (termError == null || termError.trim().isEmpty()) {
-                termError = "Failed to terminate prior active sessions. Please try again.";
-            }
-            throw new RmsApiException(termError.trim());
-        }
-        LOGGER.info("Pre-login ATSESNMNTC session termination successful for user");
-
-        // ─────────────────────────────────────────────────────────────
-        // Step B: Call ATVLDTUSER only after successful logout-all-sessions
+        // Step A: Validate credentials before session maintenance
         // ─────────────────────────────────────────────────────────────
         String applyDate = LocalDate.now().format(APPLY_DATE_FMT);
 
@@ -158,6 +133,31 @@ public class RmsAuthOrchestrator {
                             ? rmsError.trim()
                             : "Invalid credentials.");
         }
+
+        // ─────────────────────────────────────────────────────────────
+        // Step B: Terminate all RMS sessions after ATVLDTUSER succeeds
+        // ─────────────────────────────────────────────────────────────
+        LOGGER.info("Post-validation: Terminating prior active sessions for user via ATSESNMNTC");
+        RmsSessionMaintenanceRequest termReq = new RmsSessionMaintenanceRequest(normalizedUserId, sessionMaintenanceClientId);
+        RmsApiResponse termResponse = rmsApiClient.terminateAllSessions(termReq);
+
+        if (termResponse == null) {
+            throw new RmsApiException("RMS session termination service returned no response.");
+        }
+
+        if (!termResponse.isSessionTerminationSuccessful()) {
+            LOGGER.warn("Post-validation ATSESNMNTC session termination rejected for user: status={} errorNo={}",
+                    termResponse.getStatus(), termResponse.getErrorNo());
+            String termError = termResponse.getMessage();
+            if (termError == null || termError.trim().isEmpty()) {
+                termError = termResponse.getErrorNo();
+            }
+            if (termError == null || termError.trim().isEmpty()) {
+                termError = "Failed to terminate prior active sessions. Please try again.";
+            }
+            throw new RmsApiException(termError.trim());
+        }
+        LOGGER.info("Post-validation ATSESNMNTC session termination successful for user");
 
         List<String> rawDesignations = response.extractRoleIds();
         if (rawDesignations.isEmpty()) {
