@@ -2062,6 +2062,7 @@ class CustomerServiceImplTest {
         verify(mailSender).send(message.capture());
         assertNotNull(message.getValue().getCc());
         assertTrue(Arrays.asList(message.getValue().getCc()).contains("malhotra.poonam@cris.org.in"));
+        assertTrue(Arrays.asList(message.getValue().getCc()).contains("kumar.dinesh@cris.org.in"));
     }
 
     @Test
