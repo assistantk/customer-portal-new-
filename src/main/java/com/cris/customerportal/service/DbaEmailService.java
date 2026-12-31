@@ -45,6 +45,9 @@ public class DbaEmailService {
             "MAVWGONOWNRSHIPDESC",
             "MAVWGONOWNRPRTYDESC")));
 
+    private static final String DEFAULT_DBA_EMAIL_CC =
+            "mondal.prasanta@cris.org.in,malhotra.poonam@cris.org.in,kumar.dinesh@cris.org.in";
+
     private final JavaMailSender mailSender;
     private final String fromEmail;
     private final String dbaEmail;
@@ -56,7 +59,7 @@ public class DbaEmailService {
             JavaMailSender mailSender,
             @Value("${spring.mail.username:mondal.prasanta@cris.org.in}") String fromEmail,
             @Value("${app.dba-email:mondal.prasanta@cris.org.in}") String dbaEmail,
-            @Value("${app.dba-email-cc:mondal.prasanta@cris.org.in,malhotra.poonam@cris.org.in}") String dbaEmailCc,
+            @Value("${app.dba-email-cc:" + DEFAULT_DBA_EMAIL_CC + "}") String dbaEmailCc,
             JdbcPortalUserLookupRepository portalUserLookupRepository) {
         this.mailSender = mailSender;
         this.fromEmail = fromEmail;
@@ -66,12 +69,12 @@ public class DbaEmailService {
     }
 
     public DbaEmailService(JavaMailSender mailSender, String fromEmail, String dbaEmail) {
-        this(mailSender, fromEmail, dbaEmail, "mondal.prasanta@cris.org.in,malhotra.poonam@cris.org.in", null);
+        this(mailSender, fromEmail, dbaEmail, DEFAULT_DBA_EMAIL_CC, null);
     }
 
     public DbaEmailService(JavaMailSender mailSender, String fromEmail, String dbaEmail,
             JdbcPortalUserLookupRepository portalUserLookupRepository) {
-        this(mailSender, fromEmail, dbaEmail, "mondal.prasanta@cris.org.in,malhotra.poonam@cris.org.in", portalUserLookupRepository);
+        this(mailSender, fromEmail, dbaEmail, DEFAULT_DBA_EMAIL_CC, portalUserLookupRepository);
     }
 
     private void addDbaCcRecipients(SimpleMailMessage message) {
